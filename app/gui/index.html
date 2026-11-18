@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>鸣潮自动兑换工具</title>
+  <link rel="stylesheet" href="app.css?v=20261118a">
+</head>
+<body>
+  <div class="app">
+    <!-- 侧边栏 -->
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="brand-logo">潮</div>
+        <div class="brand-text">
+          <h1>鸣潮自动兑换</h1>
+          <span>WuWa Auto Redeem</span>
+        </div>
+      </div>
+      <nav class="nav">
+        <button class="nav-item active" data-page="redeem"><span class="ico">◆</span>自动兑换</button>
+        <button class="nav-item" data-page="codes"><span class="ico">▤</span>已用兑换码</button>
+        <button class="nav-item" data-page="templates"><span class="ico">◎</span>模板引导</button>
+        <button class="nav-item" data-page="settings"><span class="ico">⚙</span>设置</button>
+      </nav>
+      <div class="sidebar-foot">
+        <span class="dot"></span><span id="svcStatus">服务运行中</span>
+        <span class="ver">v1.2</span>
+      </div>
+    </aside>
+
+    <!-- 主内容 -->
+    <main class="main">
+      <!-- 兑换页 -->
+      <section class="page active" id="page-redeem">
+        <header class="page-head">
+          <div>
+            <h2>自动兑换</h2>
+            <p>粘贴兑换码 → 点「立即兑换」→ 程序自动开跑，用过和过期的会自动跳过</p>
+          </div>
+          <div class="head-badge" id="runBadge">就绪</div>
+        </header>
+
+        <div class="control-card">
+          <div id="modeBar" class="mode-bar">当前模式：前台（游戏需在前台）</div>
+          <div class="input-group">
+            <textarea id="codeInput" rows="4" placeholder="每行一个兑换码，例如：&#10;WUTHERINGGIFT&#10;ABC123XYZ&#10;DEF456UVW"></textarea>
+          </div>
+          <p class="format-hint">格式：每行一个，也可用空格、逗号或分号分隔；程序会自动去除空格和重复码，已用、过期的码自动跳过。</p>
+          <details class="advanced-expiry">
+            <summary>有效期设置（选填，一般不用填）</summary>
+            <div class="expiry-row">
+              <label for="codeExpiry">有效期至</label>
+              <input type="date" id="codeExpiry">
+              <span class="expiry-hint">这里的日期对<strong>本次粘贴的整批兑换码统一生效</strong>（不是给某一个码单独设置）。留空＝长期有效；到期当天仍可兑换，次日自动跳过。</span>
+            </div>
+          </details>
+          <div class="control-main">
+            <button id="btnRedeemNow" class="btn btn-primary">▶ 立即兑换</button>
+            <button id="btnStop" class="btn btn-ghost" disabled>■ 停止</button>
+          </div>
+          <div class="stat-row">
+            <div class="stat stat-success"><span class="stat-num" id="statSuccess">0</span><span class="stat-label ok">成功</span></div>
+            <div class="stat stat-failed"><span class="stat-num" id="statFailed">0</span><span class="stat-label err">失败</span></div>
+            <div class="stat stat-skipped"><span class="stat-num" id="statSkipped">0</span><span class="stat-label warn">跳过</span></div>
+            <div class="stat stat-pending"><span class="stat-num" id="statPending">0</span><span class="stat-label">待兑换</span></div>
+            <div class="stat stat-limit">
+              <span class="stat-num" id="statDaily">0/15</span>
+              <span class="stat-label">今日额度</span>
+              <span class="stat-bar"><i id="dailyBar"></i></span>
+            </div>
+          </div>
+          <p class="limit-hint" id="dailyHint">
+            每天最多兑换 <b id="limitNum">15</b> 个码，<b>只有兑换成功才计入额度</b>（无效码、已使用的码不占名额）。
+            每个码之间自动间隔 <b id="intervalNum">5</b> 秒。额度跨程序重启保留，第二天自动清零。
+          </p>
+        </div>
+
+        <div class="log-card">
+          <div class="card-head">
+            <h3>运行日志</h3>
+            <div class="head-tools">
+              <button id="btnFloatLog" class="btn btn-mini" title="在游戏画面上悬浮显示日志（点击穿透，不打断游戏）">▣ 悬浮窗</button>
+              <button id="btnClearLog" class="btn btn-mini">清空显示</button>
+            </div>
+          </div>
+          <div id="logBox" class="log-box"></div>
+        </div>
+      </section>
+
+      <!-- 已用核对页 -->
+      <section class="page" id="page-codes">
+        <header class="page-head">
+          <div>
+            <h2>已用兑换码</h2>
+            <p>核对哪些码已经兑换过，避免重复尝试</p>
+          </div>
+          <span class="count-pill" id="usedCount">0 个已用</span>
+        </header>
+
+        <div class="notice">
+          <span class="notice-ico">ⓘ</span>
+          <div>
+            兑换成功、已使用、已过期的码会自动记在这里，<strong>下次兑换会自动跳过</strong>。
+            忘记某个码用没用过，来这里搜一下即可。要兑换新码请到左侧「自动兑换」页粘贴。
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <h3>已使用兑换码列表</h3>
+            <button id="btnClearUsed" class="btn btn-mini">清空已用</button>
+          </div>
+          <div class="used-toolbar"><input type="text" id="usedSearch" placeholder="搜索兑换码…"></div>
+          <div id="usedList" class="used-list"><span class="muted">暂无已使用兑换码</span></div>
+        </div>
+      </section>
+
+      <!-- 模板引导页 -->
+      <section class="page" id="page-templates">
+        <header class="page-head">
+          <div>
+            <h2>模板引导</h2>
+            <p>提供界面截图后，识别更精准。也可直接用兜底坐标运行</p>
+          </div>
+        </header>
+
+        <div class="notice">
+          <span class="notice-ico">ⓘ</span>
+          <div>
+            <strong>如何工作：</strong>程序用 OpenCV 在你屏幕上匹配这些按钮/界面小图来定位点击位置。
+            实际流程（已按游戏实测调通）：<b>ESC 打开终端页 → 设置齿轮 → 其他设置 → 向下滚动 → 兑换码 → 输入 → 确认 → 识别结果提示</b>。
+            每一步都会「点完等页面真的出现」再继续，检测不到就报错中止，绝不在游戏里盲点。
+            没有模板时会降级用内置相对坐标（按 1920×1080 标定）。
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-head"><h3>流程模板</h3><button id="btnRefreshTpl" class="btn btn-mini">刷新状态</button></div>
+          <div id="tplList" class="tpl-list"></div>
+        </div>
+
+        <div class="card">
+          <div class="card-head"><h3>实时截图预览</h3><button id="btnSnap" class="btn btn-mini">📷 截取当前画面</button></div>
+          <div class="snap-wrap"><img id="snapImg" alt=""><span id="snapHint" class="snap-hint">点击按钮截取画面：截的是鸣潮游戏窗口（与程序识别用的是同一块画面，不会拍到工具自己）</span></div>
+          <div id="snapMeta" class="snap-meta">尚未截图</div>
+        </div>
+      </section>
+
+      <!-- 设置页 -->
+      <section class="page" id="page-settings">
+        <header class="page-head">
+          <div>
+            <h2>设置</h2>
+            <p>调整兑换节奏与识别参数</p>
+          </div>
+          <button id="btnSaveConfig" class="btn btn-primary">保存设置</button>
+        </header>
+        <div class="card settings-card" id="settingsForm"></div>
+
+        <div class="notice notice-guide">
+          <span class="notice-ico">ⓘ</span>
+          <div>
+            <strong>关于「后台操作模式」</strong><br><br>
+            勾选后，程序会<strong>单独截取鸣潮游戏窗口</strong>来识别按钮，并把点击和输入
+            <strong>以消息方式直接投递到游戏窗口</strong>——全程<strong>不占用你的鼠标键盘</strong>。
+            你前台可以正常上网、看视频、全屏打游戏，程序在后台自己跑。<br><br>
+            <b>限制：</b>游戏窗口<strong>不能最小化</strong>，系统也不能锁屏；
+            如果游戏是「以管理员身份运行」的，工具也需要管理员权限，否则 Windows 会拦截截图和投递。<br><br>
+            <span class="guide-dim">输入方式目前只有「消息投递」这一种：它只往游戏窗口发窗口消息，
+            不会移动你的真实鼠标，所以不存在需要借用鼠标的方案。</span>
+          </div>
+        </div>
+
+        <div class="notice">
+          <span class="notice-ico">⚠</span>
+          <div>请遵守游戏用户协议，本工具仅用于个人便捷领取官方公开兑换码。若出现异常请调大延时、降低匹配阈值或补齐模板。</div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <div id="toast" class="toast"></div>
+  <script src="app.js?v=20261118a"></script>
+</body>
+</html>

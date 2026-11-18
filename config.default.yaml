@@ -1,0 +1,31 @@
+# 鸣潮自动兑换工具配置
+# 修改后重启程序生效（或在界面「设置」中保存）
+
+redeem:
+  server: cn                    # cn=国服, global=国际服
+  delay_after_click: 0.45       # 每次点击后的等待秒数，卡顿可调大
+  delay_after_input: 0.35       # 输入兑换码后的等待秒数
+  per_code_timeout: 12          # 单个兑换码最长处理秒数
+  interval_between_codes: 5.0   # 每个兑换码之间的间隔秒数（游戏要求 5 秒，不要改小于 5）
+  daily_limit: 15               # 每天最多兑换多少个码（游戏规定 15 个）；只有「兑换成功」才计入
+  scroll_down_steps: 6          # 其他设置页向下滚动找「兑换码」入口的格数
+  stop_on_failure: false        # 遇到失败是否停止
+  recognition_threshold: 0.82   # 模板匹配阈值 0~1，误识别可调高，识别不到可调低
+  use_clipboard: true           # 用剪贴板粘贴兑换码，避免输入法干扰
+  auto_claim_mail: true         # 兑换结束后自动去邮件领取奖励
+
+window:
+  title_keyword: 鸣潮           # 游戏窗口标题关键字，用于自动激活/后台定位
+  capture_backend: mss          # 截图后端：mss / pyautogui
+  activate_before_start: true   # 开始前自动激活游戏窗口（前台模式）
+  background_mode: false        # 后台操作模式：游戏窗口放其他窗口后面也能识别点击
+  input_method: post            # 后台输入方式：post=真后台消息投递（完全不碰鼠标键盘）
+  stop_hotkey: f10              # 全局停止热键（后台也能触发）
+
+ui:
+  theme: dark
+  port: 8759                    # 本地服务端口，被占用可改
+  open_browser: true            # 启动时自动打开界面窗口
+  hide_console: true            # 启动后把黑色命令行窗口缩到系统托盘（右下角）
+  close_action: quit            # 点窗口×的行为：quit=直接退出程序(推荐) / tray=隐藏到托盘继续运行
+  floating_log: true            # 悬浮日志窗：游戏在前台时也能看到兑换进度

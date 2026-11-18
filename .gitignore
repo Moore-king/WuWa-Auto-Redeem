@@ -1,0 +1,8 @@
+__pycache__/
+*.pyc
+build/
+dist/
+logs/
+data/daily_usage.json
+.webview-data/
+.browser-profile/
