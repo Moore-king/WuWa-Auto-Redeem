@@ -124,16 +124,6 @@ input:focus-visible,select:focus-visible,summary:focus-visible{
   border:1px solid rgba(91,140,255,.2);border-radius:8px;padding:9px 14px;margin-bottom:18px;
 }
 .mode-bar.bg{color:var(--accent);background:rgba(79,209,197,.08);border-color:rgba(79,209,197,.25)}
-/* 真后台能力健康条：一眼看出「现在到底能不能真后台操作」 */
-.health-bar{
-  font-size:12.5px;color:var(--muted);background:rgba(255,255,255,.035);
-  border:1px solid var(--line);border-left:3px solid var(--muted);
-  border-radius:8px;padding:9px 14px;margin-bottom:14px;line-height:1.6;
-}
-.health-bar.ok{color:#8ef0d8;background:rgba(79,209,197,.08);border-color:rgba(79,209,197,.22);border-left-color:var(--accent)}
-.health-bar.bad{color:#ffb4b4;background:rgba(255,107,107,.1);border-color:rgba(255,107,107,.28);border-left-color:#ff6b6b}
-.health-bar.warn{color:#ffd98a;background:rgba(255,193,87,.1);border-color:rgba(255,193,87,.28);border-left-color:#ffc157}
-.health-bar b{color:inherit;font-weight:600}
 .control-main{display:flex;gap:12px;margin-bottom:22px}
 .stat-row{display:grid;grid-template-columns:repeat(5,1fr);gap:12px}
 .stat{

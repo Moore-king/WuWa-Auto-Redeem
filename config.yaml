@@ -1,9 +1,11 @@
-﻿redeem:
+redeem:
   server: cn
   delay_after_click: 0.45
   delay_after_input: 0.35
   per_code_timeout: 12
-  interval_between_codes: 5
+  # 每个兑换码之间的间隔秒数（游戏要求 5 秒，不要改小于 5）
+  interval_between_codes: 5.0
+  # 每天最多兑换多少个码（游戏规定 15 个）。只有「兑换成功」才计入这个额度。
   daily_limit: 15
   scroll_down_steps: 6
   stop_on_failure: false
@@ -14,7 +16,10 @@ window:
   title_keyword: 鸣潮
   capture_backend: mss
   activate_before_start: true
+  # 后台操作模式：游戏窗口放后面也能识别。勾选后点击/输入全部走消息投递，
+  # 完全不占用你的鼠标键盘。
   background_mode: true
+  # 后台输入方式固定为 post（真后台消息投递）。旧的 borrow（鼠标借用）已移除。
   input_method: post
   stop_hotkey: f10
 ui:
@@ -22,5 +27,6 @@ ui:
   port: 8759
   open_browser: true
   close_action: quit
-  floating_log: true
   hide_console: true
+  # 悬浮日志窗：游戏在前台时也能看到进度（阶段二）
+  floating_log: true

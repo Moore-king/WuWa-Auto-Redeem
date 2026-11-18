@@ -176,146 +176,6 @@ def _get_dxcam():
 USE_DXGI = False
 # 诊断：上一次 capture_window 实际用了哪种方式
 LAST_CAPTURE_METHOD = "none"  # printwindow / dxcam / failed
-# 诊断：上一次截图失败/回退的原因（给界面和日志看）
-LAST_CAPTURE_REASON = ""
-
-
-def _pid_of(hwnd: int) -> int:
-    try:
-        _, pid = win32process.GetWindowThreadProcessId(hwnd)
-        return int(pid)
-    except Exception:
-        return 0
-
-
-def find_occluder(hwnd: int) -> Optional[Tuple[int, str]]:
-    """检查窗口客户区是否被【别的进程】的窗口挡住。
-
-    背景：PrintWindow 失败时我们会回退到 dxcam 抓「屏幕上那块区域」。
-    但屏幕上那块区域可能压着本工具自己的界面、别的窗口、或者桌面的一部分——
-    这时候抓回来的根本不是游戏画面，模板匹配会拿错误画面乱判，
-    轻则误点、重则让角色在游戏里乱跑。
-
-    所以回退之前必须先确认：客户区采样点上，最顶层窗口是不是游戏自己。
-    返回 (遮挡窗口句柄, 标题)，没有被遮挡则返回 None。
-    """
-    if not HAS_WIN32:
-        return None
-    try:
-        l, t, r, b = win32gui.GetClientRect(hwnd)
-        cw, ch = r - l, b - t
-        if cw <= 0 or ch <= 0:
-            return None
-        left, top = win32gui.ClientToScreen(hwnd, (0, 0))
-        # 采样点：中心 + 四角内缩 12 像素（避开窗口边框和阴影）
-        inset = 12
-        points = [
-            (left + cw // 2, top + ch // 2),
-            (left + inset, top + inset),
-            (left + cw - inset, top + inset),
-            (left + inset, top + ch - inset),
-            (left + cw - inset, top + ch - inset),
-        ]
-        game_pid = _pid_of(hwnd)
-        for (x, y) in points:
-            try:
-                hit = win32gui.WindowFromPoint((x, y))
-            except Exception:
-                continue
-            if not hit:
-                continue
-            try:
-                root = win32gui.GetAncestor(hit, win32con.GA_ROOT)
-            except Exception:
-                root = hit
-            if not root:
-                continue
-            if _pid_of(root) == game_pid:
-                continue  # 游戏自己的窗口（WebView2 子窗口等），不算遮挡
-            try:
-                if not win32gui.IsWindowVisible(root):
-                    continue
-            except Exception:
-                pass
-            title = ""
-            try:
-                title = win32gui.GetWindowText(root)
-            except Exception:
-                pass
-            return int(root), (title or "(无标题窗口)")
-    except Exception:
-        return None
-    return None
-
-
-def is_process_elevated(pid: int = 0) -> Optional[bool]:
-    """判断进程是否以管理员身份运行（TOKEN_ELEVATION.TokenIsElevated）。
-
-    用途：判断「游戏以管理员运行、工具不是」——这种组合下 Windows 的 UIPI
-    会拦掉 PrintWindow 和 PostMessage，真后台操作必然失败。
-
-    实现说明：一开始想读完整性级别（IL），但 TOKEN_MANDATORY_LABEL 里
-    Label.Sid 是指针、GetSidSubAuthority 的返回值解引用不可靠，
-    实测会段错误。改用结构简单的 TOKEN_ELEVATION，稳定可用。
-    """
-    if not HAS_WIN32:
-        return None
-    try:
-        import ctypes
-        from ctypes import wintypes
-
-        class _TOKEN_ELEVATION(ctypes.Structure):
-            _fields_ = [("TokenIsElevated", wintypes.DWORD)]
-
-        TOKEN_QUERY = 0x0008
-        TokenElevation = 20
-        PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
-
-        advapi = ctypes.WinDLL("advapi32", use_last_error=True)
-        kernel = ctypes.WinDLL("kernel32", use_last_error=True)
-
-        advapi.OpenProcessToken.argtypes = [
-            wintypes.HANDLE, wintypes.DWORD, ctypes.POINTER(wintypes.HANDLE)]
-        advapi.OpenProcessToken.restype = wintypes.BOOL
-        advapi.GetTokenInformation.argtypes = [
-            wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD,
-            ctypes.POINTER(wintypes.DWORD)]
-        advapi.GetTokenInformation.restype = wintypes.BOOL
-        kernel.OpenProcess.argtypes = [
-            wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
-        kernel.OpenProcess.restype = wintypes.HANDLE
-        kernel.CloseHandle.argtypes = [wintypes.HANDLE]
-        kernel.CloseHandle.restype = wintypes.BOOL
-
-        if not pid:
-            pid = kernel.GetCurrentProcessId()
-        hproc = kernel.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False, pid)
-        if not hproc:
-            return None
-        token = wintypes.HANDLE()
-        try:
-            if not advapi.OpenProcessToken(hproc, TOKEN_QUERY,
-                                           ctypes.byref(token)):
-                return None
-            try:
-                te = _TOKEN_ELEVATION()
-                size = wintypes.DWORD()
-                if not advapi.GetTokenInformation(
-                        token, TokenElevation, ctypes.byref(te),
-                        ctypes.sizeof(te), ctypes.byref(size)):
-                    return None
-                return bool(te.TokenIsElevated)
-            finally:
-                kernel.CloseHandle(token)
-        finally:
-            kernel.CloseHandle(hproc)
-    except Exception:
-        return None
-
-
-def is_elevated() -> bool:
-    """当前进程是否以管理员身份运行。"""
-    return bool(is_process_elevated(0))
 
 
 def set_topmost(hwnd: int) -> bool:
@@ -396,10 +256,9 @@ def capture_window(hwnd: int, try_topmost: bool = False) -> Optional[np.ndarray]
     注意：早期版本这里会先把窗口置顶（HWND_TOPMOST），导致"真后台"模式下
     每次识别都把游戏顶到前台——这是错的，WWA 抓图并不置顶，已移除。
     """
-    global USE_DXGI, LAST_CAPTURE_METHOD, LAST_CAPTURE_REASON
+    global USE_DXGI, LAST_CAPTURE_METHOD
     if not HAS_WIN32:
         LAST_CAPTURE_METHOD = "failed"
-        LAST_CAPTURE_REASON = "本机没有 pywin32，无法操作窗口"
         return None
 
     topmost_set = False
@@ -420,32 +279,9 @@ def capture_window(hwnd: int, try_topmost: bool = False) -> Optional[np.ndarray]
         if img is not None:
             USE_DXGI = False  # PrintWindow：坐标本就是客户区相对，无需换算
             LAST_CAPTURE_METHOD = "printwindow"
-            LAST_CAPTURE_REASON = ""
             return img
 
-        # ---- PrintWindow 失败：先判断原因，别急着回退 ----
-        # 原因一（最常见）：游戏以管理员身份运行、工具不是。
-        #   Windows 的 UIPI 会拦掉 PrintWindow，真后台截图根本不可能成功。
-        game_elev = is_process_elevated(_pid_of(hwnd))
-        if game_elev and not is_elevated():
-            LAST_CAPTURE_METHOD = "failed"
-            LAST_CAPTURE_REASON = (
-                "游戏以管理员身份运行，而本工具不是管理员。"
-                "Windows 会拦截后台截图和消息投递（UIPI），"
-                "请以管理员身份重新运行本程序。")
-            return None
-
         # 回退：dxcam 抓客户区屏幕区域
-        #   但必须先确认这块区域没被别的窗口挡住。压着本工具自己的界面时，
-        #   抓回来的就是界面截图，模板匹配会拿它乱判 -> 角色在游戏里乱动。
-        occ = find_occluder(hwnd)
-        if occ is not None:
-            LAST_CAPTURE_METHOD = "blocked"
-            LAST_CAPTURE_REASON = (
-                f"游戏窗口被「{occ[1]}」挡住，无法抓到干净画面。"
-                "请把挡在游戏前面的窗口移开（尤其是本工具自己的界面）。")
-            return None
-
         left, top = win32gui.ClientToScreen(hwnd, (0, 0))
         cw, ch = win32gui.GetClientRect(hwnd)[2], win32gui.GetClientRect(hwnd)[3]
         region = (int(left), int(top), int(left + cw), int(top + ch))
@@ -455,11 +291,8 @@ def capture_window(hwnd: int, try_topmost: bool = False) -> Optional[np.ndarray]
             if frame is not None and frame.size:
                 USE_DXGI = False  # grab(region=客户区) 返回的也是客户区相对坐标
                 LAST_CAPTURE_METHOD = "dxcam"
-                LAST_CAPTURE_REASON = ""
                 return frame
         LAST_CAPTURE_METHOD = "failed"
-        LAST_CAPTURE_REASON = (
-            "无法捕获游戏画面（窗口可能已最小化、GPU 画面无法读取，或系统锁屏）。")
         return None
     finally:
         # 只有原本不是置顶窗口时才恢复，避免误改用户自己的置顶设置

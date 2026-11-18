@@ -30,10 +30,6 @@ hiddenimports = [
     "pynput", "pynput.keyboard", "pynput.mouse",
     # 托盘 / 图像
     "pystray", "PIL", "PIL.Image", "PIL.ImageDraw",
-    # 原生界面窗口（WebView2 / pywebview / pythonnet）
-    "webview", "webview.platforms.winforms", "webview.platforms.edgechromium",
-    "webview.platforms.edgechromium", "clr", "clr_loader",
-    "pythonnet", "pythonnet.load",
     # 其它
     "yaml", "cv2", "numpy",
 ]
@@ -47,31 +43,12 @@ excludes = [
     "setuptools", "pip", "wheel", "pydoc_data", "lib2to3",
 ]
 
-# WebView2 的 .NET 封装 DLL 必须一起打包，否则原生窗口起不来
-_dlls = []
-_webview_lib = ROOT / "site-packages" / "webview" / "lib"
-if not _webview_lib.exists():
-    try:
-        import webview as _wv
-        _webview_lib = Path(_wv.__file__).parent / "lib"
-    except Exception:
-        _webview_lib = None
-if _webview_lib and _webview_lib.exists():
-    for _dll in _webview_lib.glob("*.dll"):
-        _dlls.append((str(_dll), "webview/lib"))
-    for _sub in ("runtimes",):
-        _p = _webview_lib / _sub
-        if _p.exists():
-            _dlls.append((str(_p), "webview/lib"))
-
-binaries = _dlls
-
 block_cipher = None
 
 a = Analysis(
     [str(ROOT / "main.py")],
     pathex=[str(ROOT)],
-    binaries=binaries,
+    binaries=[],
     datas=datas,
     hiddenimports=hiddenimports,
     hookspath=[],

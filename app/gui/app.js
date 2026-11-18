@@ -133,49 +133,6 @@ function renderState(s) {
       fb.textContent = s.float_visible ? "▣ 隐藏悬浮窗" : "▣ 悬浮窗";
     }
   }
-  renderHealth(s.capture);
-}
-
-/** 渲染「真后台能力」健康条。
- *  这里对应的是之前最大的坑：游戏以管理员运行、工具不是时，Windows 会
- *  拦掉后台截图，程序却静默回退去抓屏，抓到的是压在前面的窗口，
- *  于是模板匹配拿错误画面乱判。这里直接把结论摊开给用户看。
- */
-function renderHealth(cap) {
-  const el = $("#healthBar");
-  if (!el) return;
-  if (!cap) {
-    el.className = "health-bar";
-    el.textContent = "真后台能力：未知";
-    return;
-  }
-  const noAdmin = cap.game_elevated === true && cap.elevated === false;
-  if (noAdmin) {
-    el.className = "health-bar bad";
-    el.innerHTML = "<b>⚠ 真后台不可用：权限不对。</b>"
-      + "游戏以管理员身份运行，而本工具不是管理员，Windows 会拦截后台截图和消息投递。"
-      + "请<b>以管理员身份重新运行本程序</b>（双击「启动工具.bat」并同意 UAC 提示）。";
-    return;
-  }
-  if (!cap.ok) {
-    el.className = "health-bar bad";
-    el.innerHTML = "<b>⚠ 真后台不可用：抓不到干净的游戏画面。</b>"
-      + esc(cap.reason || "未知原因")
-      + (cap.game_elevated === false && cap.elevated === false
-        ? "（请确认游戏已启动、窗口没有最小化，也没有被其它窗口完全挡住。）" : "");
-    return;
-  }
-  if (cap.method === "dxcam") {
-    el.className = "health-bar warn";
-    el.innerHTML = "<b>⚠ 降级为抓屏方式。</b>窗口直抓不可用，已改用抓屏；"
-      + "画面可信，但要求游戏窗口不要被其它窗口遮住。"
-      + (cap.size ? "（" + esc(cap.size) + "）" : "");
-    return;
-  }
-  el.className = "health-bar ok";
-  el.innerHTML = "<b>✓ 真后台就绪</b>：可直接抓取游戏窗口画面"
-    + (cap.size ? "（" + esc(cap.size) + "）" : "")
-    + "，不占用鼠标键盘，也不需要把游戏切到前台。";
 }
 
 function appendLogs(logs) {
@@ -307,7 +264,7 @@ $("#btnSnap").addEventListener("click", async () => {
       $("#snapHint").style.display = "none";
       meta.className = r.warning ? "snap-meta bad" : "snap-meta";
       const src = r.method === "dxcam"
-        ? "抓屏回退（画面可信，但要求游戏窗口不被遮挡）"
+        ? "抓屏回退（可能被前排窗口挡住）"
         : (String(r.target || "").includes("鸣潮") ? "鸣潮游戏窗口" : "整个屏幕");
       meta.textContent = `截图来源：${src} — ${r.target || "未知"}${r.warning ? " ⚠ " + r.warning : ""}`;
       toast(r.warning ? "截图可用，但不是真正的后台窗口画面" : "截图已更新");
