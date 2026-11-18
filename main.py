@@ -261,6 +261,11 @@ def _open_window(url: str, wait_for_hwnd: bool = True):
                         "--window-size=1180,760",
                         "--no-first-run",
                         "--no-default-browser-check",
+                        # 关掉账号同步：否则 Edge 首次用这个独立 profile 时
+                        # 会弹「正在你的所有设备上同步你的浏览器数据」气泡，
+                        # 它是独立顶层窗口，还会抢焦点。
+                        # --no-first-run 管不到同步引导，只有 --disable-sync 有效。
+                        "--disable-sync",
                     ])
                     _browser_procs.append(proc)
                     break
