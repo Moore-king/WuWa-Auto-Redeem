@@ -76,13 +76,27 @@ def _is_admin() -> bool:
 def _elevate_self() -> bool:
     """把自己以管理员身份重新拉起。返回 True 表示提权实例已启动。
 
-    为什么 exe 必须自己提权：原来 .bat 负责弹 UAC，打包成 exe 之后没有
-    .bat 了。而游戏通常是「以管理员身份运行」的，如果本进程不是管理员，
-    Windows 的 UIPI 会拦掉后台截图和消息投递（表现为识别一直失败）。
+    为什么必须提权：游戏通常以「管理员身份运行」，如果本进程不是管理员，
+    Windows 的 UIPI 会拦掉后台截图（PrintWindow）和消息投递（PostMessage），
+    表现为识别一直失败 —— 而且最坑的是它会回退到「抓屏」，
+    抓到本工具自己的界面，模板匹配拿错误画面乱判。
+
+    exe：直接用自身路径提权。
+    源码：用同一支 pythonw.exe 重新拉起 main.py，避免弹出黑色控制台。
     """
     try:
-        exe = sys.executable
-        params = subprocess.list2cmdline(sys.argv[1:])
+        if is_frozen():
+            exe = sys.executable
+            params = subprocess.list2cmdline(sys.argv[1:])
+        else:
+            # 源码：优先用 pythonw.exe（没有控制台窗口），
+            # 且必须显式带上 main.py 路径——ShellExecute 不会自动带脚本名。
+            exe = sys.executable
+            cand = Path(exe).with_name("pythonw.exe")
+            if cand.exists():
+                exe = str(cand)
+            script = str(Path(__file__).resolve())
+            params = subprocess.list2cmdline([script] + sys.argv[1:])
         rc = ctypes.windll.shell32.ShellExecuteW(
             None, "runas", exe, params, str(ROOT), 1)
         return rc > 32
@@ -94,16 +108,19 @@ def _ensure_admin() -> bool:
     """确保以管理员身份运行。
 
     返回 True = 可以继续；False = 已拉起提权实例，本实例应立即退出。
-    源码运行（.bat）时 .bat 已经提过权，这里直接放行。
+
+    源码模式和 exe 行为保持一致：都会自动提权。
+    调试时可用 `python main.py --no-elevate` 跳过提权。
     """
-    if not is_frozen():
+    if "--no-elevate" in sys.argv:
+        print("已指定 --no-elevate：跳过提权（后台截图可能失败）", flush=True)
         return True
     if _is_admin():
         return True
     print("需要管理员权限，正在请求提权…", flush=True)
     if _elevate_self():
         return False
-    print("提权未获批准：后台截图和点击可能被 Windows 拦截", flush=True)
+    print("提权未获批准：后台截图和点击会被 Windows 拦截", flush=True)
     return True
 
 

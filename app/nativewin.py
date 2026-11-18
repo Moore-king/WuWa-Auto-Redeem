@@ -18,6 +18,7 @@ from __future__ import annotations
 import os
 import sys
 import threading
+import time
 from pathlib import Path
 
 # pythonnet 必须走 .NET Framework（系统自带），不能走需要另装的 coreclr
@@ -75,12 +76,50 @@ class NativeWindow:
             import tempfile
             return tempfile.mkdtemp(prefix="wuwa_webview_")
 
+    def _kill_stale_webview(self) -> int:
+        """清掉占用本工具 WebView2 数据目录的残留进程。
+
+        为什么必须清：WebView2 的用户数据目录同一时刻只能被**同一权限级别**
+        的实例使用。上一轮程序如果被强杀 / 窗口被任务管理器结束，
+        msedgewebview2.exe 会残留；下次以管理员身份启动时，它就会因为
+        「目录被低权限实例占着」而打不开窗口 —— 表现就是双击程序毫无反应。
+        实测踩过：清掉残留进程后，提权实例立刻就能正常开窗。
+
+        只杀命令行里带【我们自己的数据目录】的那些进程，
+        不会碰用户其它基于 WebView2 的软件。
+        """
+        storage = self._resolve_data_dir()
+        try:
+            import subprocess
+            ps = (
+                "$ErrorActionPreference='SilentlyContinue';"
+                "$d='" + storage.replace("'", "''") + "';"
+                "$t=Get-CimInstance Win32_Process -Filter \"Name='msedgewebview2.exe'\" "
+                "| Where-Object { $_.CommandLine -like ('*'+$d+'*') };"
+                "$n=($t | Measure-Object).Count;"
+                "$t | ForEach-Object { Stop-Process -Id $_.ProcessId -Force };"
+                "Write-Output $n"
+            )
+            out = subprocess.run(["powershell", "-NoProfile", "-NonInteractive",
+                                  "-Command", ps],
+                                 capture_output=True, timeout=25)
+            n = int((out.stdout or b"0").decode(errors="ignore").strip() or 0)
+            if n:
+                print(f"已清理 {n} 个残留的 WebView2 进程（占用本程序数据目录）",
+                      flush=True)
+                time.sleep(0.6)
+            return n
+        except Exception:
+            return 0
+
     # ------------------------------------------------------------ 生命周期
     def create(self) -> None:
         """创建窗口对象（必须在主线程调用）。"""
         import webview
 
         storage = self._resolve_data_dir()
+        # 先清残留，避免「目录被上一轮的 WebView2 占着」导致开不出窗口
+        self._kill_stale_webview()
         self.window = webview.create_window(
             self.title,
             self.url,

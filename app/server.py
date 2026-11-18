@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import threading
+import time
 import traceback
 from collections import deque
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
@@ -47,6 +48,8 @@ class AppState:
         # 悬浮日志窗（阶段二）：与网页日志同源，游戏在前台也能看到进度
         self._float = None
         self._float_ok = FloatingLog is not None
+        # 真后台能力诊断缓存（5 秒 TTL，避免每次轮询都抓一次图）
+        self._cap_diag: dict | None = None
 
     # ---------- 批次统计（供界面四个框显示） ----------
     def begin_batch(self, n: int) -> None:
@@ -150,6 +153,46 @@ class AppState:
             self._float_ok = False
             return False
 
+    def _capture_diag(self) -> dict:
+        """采集「真后台能力」诊断：权限、窗口、能否抓到干净画面。
+
+        这是最关键的健康指标：之前「截图截到工具自己」的根因就是
+        游戏以管理员运行、工具不是，导致 PrintWindow 被 UIPI 拦掉，
+        程序却静默回退到抓屏，抓到了压在前面的界面。
+        现在这个诊断直接告诉用户「能不能用」。
+        """
+        now = time.time()
+        if self._cap_diag and now - self._cap_diag["ts"] < 5.0:
+            return self._cap_diag
+        info: dict = {"ts": now}
+        try:
+            from . import winctrl
+            kw = str(config.get("window.title_keyword", "鸣潮"))
+            win = winctrl.find_window(kw)
+            info["elevated"] = winctrl.is_elevated()
+            info["game_found"] = win is not None
+            info["game_elevated"] = None
+            info["method"] = "none"
+            info["reason"] = ""
+            info["ok"] = False
+            if win is None:
+                info["reason"] = f"未找到标题含「{kw}」的游戏窗口"
+            elif winctrl.is_minimized(win.hwnd):
+                info["reason"] = "游戏窗口已最小化"
+            else:
+                info["game_elevated"] = winctrl.is_process_elevated(
+                    winctrl._pid_of(win.hwnd))
+                img = winctrl.capture_window(win.hwnd)
+                info["method"] = getattr(winctrl, "LAST_CAPTURE_METHOD", "none")
+                info["reason"] = getattr(winctrl, "LAST_CAPTURE_REASON", "")
+                info["ok"] = img is not None
+                if img is not None:
+                    info["size"] = f"{img.shape[1]}x{img.shape[0]}"
+        except Exception as e:
+            info["reason"] = f"诊断异常：{e}"
+        self._cap_diag = info
+        return info
+
     def log_snapshot(self, since: int = 0) -> Dict[str, Any]:
         limit = int(config.get("redeem.daily_limit", 15) or 0)
         with self.lock:
@@ -169,6 +212,8 @@ class AppState:
                 "input_method": "post",
                 "float_visible": bool(self._float.visible) if self._float else False,
                 "float_available": self._float_ok,
+                # 真后台能力诊断：能否抓到干净的游戏画面
+                "capture": self._capture_diag(),
                 "last_id": self._seq,
             }
 
