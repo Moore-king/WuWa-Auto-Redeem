@@ -240,6 +240,35 @@ def check_syntax() -> None:
             bad(f"import {mod} 失败：{e}")
 
 
+def check_floatlog_interact() -> None:
+    """悬浮窗交互自检（拖拽/缩放/滚轮/右键菜单/命中分区）。
+
+    单独放在 tools/verify_floatlog.py 里，因为它会真的创建窗口、
+    投递消息，耗时约 5 秒，不适合和纯静态检查混在一起。
+    """
+    import subprocess
+    script = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                          "verify_floatlog.py")
+    try:
+        r = subprocess.run([sys.executable, script], capture_output=True,
+                           text=True, timeout=90)
+    except Exception as e:
+        bad(f"悬浮窗交互自检无法运行：{e}")
+        return
+    if r.returncode == 0:
+        # 只摘最后一行结论，避免刷屏
+        tail = [x for x in (r.stdout or "").splitlines() if "通过" in x]
+        ok("悬浮窗交互自检 " + (tail[-1].strip() if tail else ""))
+    else:
+        bad("悬浮窗交互自检未通过")
+        for line in (r.stdout or "").splitlines():
+            if "FAIL" in line:
+                print("     " + line.strip())
+        if r.stderr:
+            for line in r.stderr.splitlines()[-5:]:
+                print("     " + line.strip())
+
+
 def main() -> int:
     print("鸣潮自动兑换工具 · 回归自检")
     check_syntax()
@@ -247,6 +276,7 @@ def main() -> int:
     check_cross_match()
     check_button_match()
     check_daily()
+    check_floatlog_interact()
 
     print("\n" + "=" * 60)
     if FAILURES:
