@@ -341,7 +341,7 @@ wwautocode/
 │   ├── server.py           # 本地HTTP服务+API
 │   └── gui/                # Web 界面(html/css/js)
 ├── assets/templates/       # 模板图片（16 张，含 5 张结果提示模板）
-├── tools/                  # 诊断脚本 + verify_all.py（回归自检）
+├── tools/                  # verify_all.py（回归自检）
 ├── data/
 │   ├── codes.json          # 当前批次兑换码（含有效期）
 │   ├── used_codes.json     # 已用记录
