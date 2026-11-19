@@ -562,6 +562,7 @@ const SETTING_FIELDS = [
   ["window.stop_hotkey", "停止热键", "text"],
   ["ui.close_action", "点窗口×关闭时", "select", [["quit", "直接退出程序(推荐)"], ["tray", "隐藏到托盘继续运行"]]],
   ["ui.port", "服务端口", "number"],
+  ["storage.keep_result_shots", "结果截图最多保留(张,0=不限)", "number"],
 ];
 
 async function loadSettings() {

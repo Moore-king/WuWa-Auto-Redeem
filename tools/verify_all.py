@@ -578,6 +578,104 @@ def check_engineering() -> None:
                 pass
 
 
+# ---------------------------------------------------------------- 4e. 截图清理
+def check_housekeeping() -> None:
+    """结果截图只留最近 N 张（v0.6.1）。
+
+    logs/ 里的 result_<兑换码>.png 是"事后核对"用的：一个码一张，
+    撞墙 / 领奖 / 邮件页认不出来时另存，单张 0.7~1.2 MB。以前只增不减，
+    跑几个月能攒到几百 MB。这里用临时目录实测清理逻辑，不碰真实 logs/。
+    """
+    section("4e. 结果截图自动清理")
+    import time as _time
+    import app.core as core
+    from app.housekeeping import DEFAULT_KEEP, prune_shots
+
+    tmp = Path(tempfile.mkdtemp(prefix="shots_"))
+    try:
+        # 1) 60 张只留 50：删掉最旧的 10 张（按修改时间，不是文件名）
+        base = _time.time() - 6000
+        names = []
+        for i in range(60):
+            p = tmp / f"result_CODE{i:03d}.png"
+            p.write_bytes(b"x" * 16)
+            ts = base + i * 10.0          # 编号越大越新
+            os.utime(p, (ts, ts))
+            names.append(p.name)
+        removed = prune_shots(tmp, 50)
+        left = {p.name for p in tmp.glob("*.png")}
+        if removed == 10 and len(left) == 50:
+            ok("60 张留 50 张：删掉最旧的 10 张")
+        else:
+            bad(f"清理数量不对：删了 {removed} 张、剩 {len(left)} 张（应为 10 / 50）")
+        if names[0] not in left and names[9] not in left and names[-1] in left:
+            ok("保留的确实是最新的一批（按修改时间，不按文件名）")
+        else:
+            bad("保留的不是最新的一批（可能按文件名排序了）")
+
+        # 2) keep=0 表示不限制
+        if prune_shots(tmp, 0) == 0 and len(list(tmp.glob("*.png"))) == 50:
+            ok("keep=0 表示不清理（想全留着核对时用）")
+        else:
+            bad("keep=0 时不该删任何文件")
+
+        # 3) 上限比现有张数大 → 一张都不删
+        if prune_shots(tmp, 999) == 0:
+            ok("上限大于现有张数时不删任何东西")
+        else:
+            bad("上限大于现有张数却删了文件")
+
+        # 4) `_` 开头的临时截图不参与清理（_preview.png 之类）
+        (tmp / "_preview.png").write_bytes(b"p")
+        prune_shots(tmp, 3)
+        if (tmp / "_preview.png").exists():
+            ok("`_` 开头的临时截图不参与清理")
+        else:
+            bad("临时文件被误删（_preview.png 不该动）")
+
+        # 5) 文件被占用时静默跳过，不抛异常（你正开着图看的情况）
+        occ = tmp / "occ"
+        occ.mkdir()
+        (occ / "a.png").write_bytes(b"a")
+        (occ / "b.png").write_bytes(b"b")
+        (occ / "locked.png").write_bytes(b"l")
+        old = _time.time() - 99999
+        os.utime(occ / "locked.png", (old, old))   # 让它成为最旧的，第一个被尝试删
+        fh = open(occ / "locked.png", "rb")
+        try:
+            prune_shots(occ, 1)
+            ok("文件被占用时安静跳过（不抛异常、不影响兑换流程）")
+        except Exception as e:
+            bad(f"清理遇到被占用文件时抛异常了：{e}")
+        finally:
+            fh.close()
+
+        # 6) 接线：兑换流程落盘后确实会调用清理，并且读的是配置项
+        src = (ROOT / "app" / "core.py").read_text(encoding="utf-8")
+        seg = src.split("def _save_result_shot", 1)[-1][:1200]
+        if "prune_shots(d, keep)" in seg and "storage.keep_result_shots" in seg:
+            ok("存完结果截图后会自动清理（读 storage.keep_result_shots）")
+        else:
+            bad("_save_result_shot 没有接上清理逻辑")
+
+        # 7) 配置默认值 + 默认配置文件 + 设置页字段
+        from app.config import config
+        if int(config.get("storage.keep_result_shots", -1)) == DEFAULT_KEEP:
+            ok(f"配置默认值 = {DEFAULT_KEEP} 张")
+        else:
+            bad(f"配置默认值不是 {DEFAULT_KEEP}")
+        if "keep_result_shots" in (ROOT / "config.default.yaml").read_text(encoding="utf-8"):
+            ok("config.default.yaml 里有该配置项（用户可自行修改）")
+        else:
+            bad("config.default.yaml 缺 keep_result_shots")
+        if "storage.keep_result_shots" in (ROOT / "app" / "gui" / "app.js").read_text(encoding="utf-8"):
+            ok("设置页有「结果截图最多保留」输入框")
+        else:
+            bad("设置页没加该字段")
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
 # ---------------------------------------------------------------- 5. 语法
 def check_syntax() -> None:
     section("5. Python 语法与导入")
@@ -697,6 +795,7 @@ def main() -> int:
     check_server_day()
     check_vision_and_log()
     check_engineering()
+    check_housekeeping()
     check_input_method()
     check_floatlog_interact()
     check_blocked_flow()

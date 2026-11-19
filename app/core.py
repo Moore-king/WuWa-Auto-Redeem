@@ -21,6 +21,8 @@ import numpy as np
 from .config import config
 from .codes import codebook
 from .daily import daily_limiter
+from .housekeeping import DEFAULT_KEEP as DEFAULT_KEEP_SHOTS
+from .housekeeping import prune_shots
 
 from .paths import ROOT  # 打包成 exe 后也能定位到数据目录
 from .paths import templates_dir
@@ -735,13 +737,26 @@ class Redeemer:
         return True
 
     def _save_result_shot(self, tag: str = "last_result") -> None:
-        """保存当前游戏画面，方便事后核对到底是成功还是无效。"""
+        """保存当前游戏画面，方便事后核对到底是成功还是无效。
+
+        存完顺手清理一次：`logs/` 里只留最近 N 张结果截图（默认 50，
+        配置 `storage.keep_result_shots`，填 0 = 不清理）。这些图单张
+        0.7~1.2 MB，一个码一张，长期跑会攒到几百 MB。
+        """
+        d = ROOT / "logs"
         try:
-            d = ROOT / "logs"
             d.mkdir(parents=True, exist_ok=True)
             self.screen.save(d / f"{tag}.png")
         except Exception:
             pass
+        try:
+            keep = int(config.get("storage.keep_result_shots", DEFAULT_KEEP_SHOTS) or 0)
+            removed = prune_shots(d, keep)
+            if removed > 0:
+                self.log(f"已清理 {removed} 张较旧的结果截图（仅保留最近 {keep} 张）",
+                         LogLevel.INFO)
+        except Exception:
+            pass   # 清理失败绝不能影响兑换流程
 
     # 结果提示模板 -> (判定结果, 展示文字, 日志级别, 记录到码库的结果类型)
     # 顺序有意义：先判成功（成功弹窗是独立的白底弹窗，不会与红条混淆），

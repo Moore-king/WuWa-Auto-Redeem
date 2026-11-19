@@ -24,12 +24,14 @@
           app.log 按体积轮转（2MB × 3 份）
     0.6 = 工程健壮性三件套：全局异常钩子写入 app.log、
           SSE 实时推送替代 1 秒轮询、托盘菜单加「打开日志目录 / 检查更新」
+    0.6.1 = 结果截图自动清理：logs/ 只留最近 50 张（可配，0=不限），
+            避免一个码一张 0.7~1.2MB 的图攒到几百 MB
 等流程稳定、模板齐全、你自己用顺了，再提到 1.0 正式版。
 """
 from __future__ import annotations
 
 # 纯数字版本，给 exe 的 VERSIONINFO 用（不能带 "v"）
-VERSION = "0.6.0"
+VERSION = "0.6.1"
 # 带前缀的显示版本，给界面用
 VERSION_DISPLAY = f"v{VERSION}"
 # 软件全名

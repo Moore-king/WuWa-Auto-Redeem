@@ -29,3 +29,7 @@ ui:
   hide_console: true            # 启动后把黑色命令行窗口缩到系统托盘（右下角）
   close_action: quit            # 点窗口×的行为：quit=直接退出程序(推荐) / tray=隐藏到托盘继续运行
   floating_log: true            # 悬浮日志窗：游戏在前台时也能看到兑换进度
+
+storage:
+  keep_result_shots: 50         # logs/ 里最多保留多少张结果截图（一码一张，约 0.7~1.2MB）；
+                                # 50 张约 35MB，够回看最近三四天；填 0 = 不清理

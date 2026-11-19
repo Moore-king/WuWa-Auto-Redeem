@@ -48,6 +48,12 @@ DEFAULTS: Dict[str, Any] = {
         "close_action": "quit",  # 点窗口×的行为：quit=直接退出程序 / tray=隐藏到托盘
         "floating_log": True,    # 悬浮日志窗：游戏在前台时也能看到进度
     },
+    # 本地文件（logs/ 的清理策略）
+    "storage": {
+        # logs/ 里最多保留多少张结果截图。一个码一张、单张 0.7~1.2 MB，
+        # 50 张约 35 MB，够回看最近三四天的全部兑换记录；填 0 = 不清理
+        "keep_result_shots": 50,
+    },
 }
 
 

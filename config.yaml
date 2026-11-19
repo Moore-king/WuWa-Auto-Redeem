@@ -23,3 +23,5 @@ ui:
   close_action: quit
   floating_log: true
   hide_console: true
+storage:
+  keep_result_shots: 50
