@@ -16,6 +16,7 @@ import subprocess
 import sys
 import threading
 import time
+import traceback
 import webbrowser
 from ctypes import wintypes
 from pathlib import Path
@@ -38,7 +39,68 @@ if sys.stderr is None:
     sys.stderr = _log_fp
 
 from app.config import config  # noqa: E402
-from app.server import serve    # noqa: E402
+from app.server import check_update, serve  # noqa: E402
+from app.version import GITHUB_URL, VERSION_DISPLAY  # noqa: E402
+
+
+# ---------------------------------------------------------------- 全局异常兜底
+def _install_excepthooks() -> None:
+    """把"没人接住"的异常写进 logs/app.log。
+
+    为什么必须有：pythonw.exe 没有控制台，`sys.stderr` 是 None（下面虽然
+    重定向到了日志文件，但**未捕获异常走的是 excepthook**，不会自动落盘）。
+    以前主线程/子线程里漏掉的异常会让程序**悄无声息地停住或半死**
+    ——用户只看到"点了没反应"，日志里什么都没有。
+
+    现在统一记成：
+
+        [2026-11-20 01:30:00] 未捕获异常（MainThread）:
+        Traceback (most recent call last):
+        ...
+
+    主线程和子线程都装（`threading.excepthook` 是 3.8+ 才有，失败就跳过）。
+    """
+
+    def _write(exc_type, exc, tb, thread_name: str = "MainThread") -> None:
+        try:
+            from datetime import datetime
+            ts = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+            _log_fp.write(f"\n[{ts}] 未捕获异常（{thread_name}）:\n")
+            traceback.print_exception(exc_type, exc, tb, file=_log_fp)
+            _log_fp.flush()
+        except Exception:
+            pass
+
+    def _main_hook(exc_type, exc, tb):
+        _write(exc_type, exc, tb)
+        # sys.stderr 已经被指到 _log_fp 时不要再让默认钩子写一遍（会重复）
+        if sys.stderr is not _log_fp:
+            try:
+                sys.__excepthook__(exc_type, exc, tb)
+            except Exception:
+                pass
+
+    sys.excepthook = _main_hook
+
+    def _thread_hook(args):
+        # 线程里 SystemExit 是正常退出，不算异常
+        if args.exc_type is SystemExit:
+            return
+        name = getattr(getattr(args, "thread", None), "name", "线程")
+        _write(args.exc_type, args.exc_value, args.exc_traceback, f"线程 {name}")
+
+    try:
+        threading.excepthook = _thread_hook
+    except Exception:
+        pass
+
+    _log_fp.write(
+        f"[{time.strftime('%Y-%m-%d %H:%M:%S')}] 全局异常钩子已安装，"
+        f"未捕获异常将写入 {LOG_PATH}\n")
+    _log_fp.flush()
+
+
+_install_excepthooks()
 
 # 全局退出信号：托盘回调用它通知主线程真正退出
 EXIT_EVENT = threading.Event()
@@ -141,6 +203,7 @@ redeem:
   scroll_down_steps: 6
   stop_on_failure: false
   recognition_threshold: 0.82
+  confirm_frames: 2
   auto_claim_mail: true
 window:
   title_keyword: 鸣潮
@@ -305,7 +368,7 @@ def _shutdown(reason: str = "退出"):
 
 
 def _make_tray_icon(url: str):
-    """创建系统托盘图标：双击显示界面，右键菜单含显示/退出。"""
+    """创建系统托盘图标：双击显示界面，右键菜单含显示/看日志/查更新/退出。"""
     try:
         import pystray
         from PIL import Image, ImageDraw
@@ -317,6 +380,38 @@ def _make_tray_icon(url: str):
         def show(icon, item):
             _open_window(url)
 
+        def open_logs(icon, item):
+            """打开 logs 目录：排查问题时让用户直接找到 app.log / 结果截图。"""
+            try:
+                os.startfile(str(ROOT / "logs"))  # noqa: S606 (Windows 专用)
+            except Exception:
+                try:
+                    subprocess.Popen(["explorer", str(ROOT / "logs")])
+                except Exception:
+                    pass
+
+        def check_update_clicked(icon, item):
+            """检查更新：查 GitHub 最新 Release，结果用托盘气泡提示。"""
+            def _work():
+                r = check_update()
+                if r.get("ok") and r.get("has_update"):
+                    msg = f"发现新版本 {r.get('latest')}，当前 {r.get('current')}"
+                elif r.get("ok"):
+                    msg = f"已是最新版本 {r.get('current')}"
+                else:
+                    msg = r.get("message") or "检查更新失败"
+                try:
+                    icon.notify(msg, "鸣潮自动兑换工具")
+                except Exception:
+                    print(f"[托盘] {msg}", flush=True)
+                # 有新版本就直接打开下载页，省一步
+                if r.get("ok") and r.get("has_update") and r.get("url"):
+                    try:
+                        webbrowser.open(str(r["url"]))
+                    except Exception:
+                        pass
+            threading.Thread(target=_work, daemon=True).start()
+
         def quit_app(icon, item):
             try:
                 icon.stop()
@@ -326,6 +421,9 @@ def _make_tray_icon(url: str):
 
         menu = pystray.Menu(
             pystray.MenuItem("显示界面", show, default=True),
+            pystray.MenuItem("打开日志目录", open_logs),
+            pystray.MenuItem(f"检查更新（当前 {VERSION_DISPLAY}）", check_update_clicked),
+            pystray.Menu.SEPARATOR,
             pystray.MenuItem("退出程序", quit_app),
         )
         return pystray.Icon("wuwa_redeem", img, "鸣潮自动兑换", menu)

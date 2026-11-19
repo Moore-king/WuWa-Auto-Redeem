@@ -29,7 +29,7 @@
 from __future__ import annotations
 
 # 纯数字版本，给 exe 的 VERSIONINFO 用（不能带 "v"）
-VERSION = "0.5.0"
+VERSION = "0.6.0"
 # 带前缀的显示版本，给界面用
 VERSION_DISPLAY = f"v{VERSION}"
 # 软件全名

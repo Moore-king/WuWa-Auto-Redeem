@@ -98,6 +98,20 @@ BetterGI AutoCode **未采用**（联网取码功能也没做，只支持手动�
 14. **app.log 必须带轮转**（v0.4.0）：`app/logutil.py` 的 `RotatingLog`，
    2MB / 保留 2 份。main.py **不要**改回 `open(..., "a")`。
    `logs/result_*.png` 是结果截图（调试留证），不属于日志，暂不自动清理。
+15. **未捕获异常必须落盘**（v0.6.0）：main.py `_install_excepthooks()` 装了
+   `sys.excepthook` + `threading.excepthook`，堆栈带时间戳写 app.log。
+   pythonw 没有控制台，删了这层钩子 = 崩溃静默（用户只看到"点了没反应"）。
+   注意 `sys.stderr is _log_fp` 时不要重复调 `sys.__excepthook__`。
+16. **前端靠 SSE 推送，不是轮询**（v0.6.0）：`/api/events?since=<lastId>`，
+   chunked 流；内容没变不发（空闲零流量），15s 一个 ping 注释帧。
+   ⚠️ 必须每轮 `select` + `MSG_PEEK` 检测对端关闭，否则空闲时线程会白占 1 小时。
+   前端 `EventSource` + 3 秒看门狗兜底轮询；`appendLogs` 按 id 去重（重连会重发）。
+17. **检查更新 = GitHub Releases API**（v0.6.0）：`check_update()` 6s 超时、
+   失败返回人话 message 不抛异常；界面按钮和托盘菜单共用这一份。
+   仓库还没发 Release 时返回 ok=False 是**正常状态**，不要当成 bug。
+18. **git 版本纪律**（2026-11-20 用户要求）：**每个版本号一个提交 + 一个 tag**。
+   教训：0.4.0 做完没有提交，导致后来只能和 0.5.0 合并成一个 `b60bcd6`
+   （tag `v0.5.0`）——历史里没有独立的 0.4.0。以后改完一个版本立刻 commit + tag。
 
 ## 关键模板裁图铁律（踩过的坑）
 - `result_*`（成功/已使用/同类奖励/已过期/无效）**只裁末两字**。
@@ -216,7 +230,7 @@ BetterGI AutoCode **未采用**（联网取码功能也没做，只支持手动�
 
 ## 常用命令
 ```bash
-python tools/verify_all.py        # 全量回归（语法/模板/交叉匹配/每日次数/输入46项/悬浮窗37项/撞墙70项）
+python tools/verify_all.py        # 全量回归（语法/模板/交叉匹配/每日次数/输入46/悬浮窗37/撞墙126/4c识别13/4d工程16）
 python tools/verify_input.py      # 兑换码输入方式自检（剪贴板/粘贴图标，46 项）
 python tools/verify_floatlog.py   # 悬浮窗交互自检（真实鼠标驱动，37 项）
 python tools/verify_blocked.py    # 撞墙处理 & 每日次数 & 待兑换库自检（70 项）

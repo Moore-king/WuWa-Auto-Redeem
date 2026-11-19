@@ -447,6 +447,137 @@ def check_vision_and_log() -> None:
         shutil.rmtree(d, ignore_errors=True)
 
 
+# ---------------------------------------------------------------- 4d. 工程健壮性
+def check_engineering() -> None:
+    """全局异常钩子 / SSE 推送 / 托盘菜单 / 检查更新（v0.6.0）。
+
+    SSE 用真实 HTTP 连接验（起一个临时端口的服务，读两帧），其余为静态检查
+    + 小函数实测 —— 这些是"平时看不出、出事时才救命"的改动。
+    """
+    section("4d. 工程健壮性（异常钩子 / SSE / 托盘 / 更新）")
+    import threading
+    import time
+    import urllib.request
+    from http.server import ThreadingHTTPServer
+
+    main_src = (ROOT / "main.py").read_text(encoding="utf-8")
+    srv_src = (ROOT / "app" / "server.py").read_text(encoding="utf-8")
+    js_src = (ROOT / "app" / "gui" / "app.js").read_text(encoding="utf-8")
+
+    # ---------- 全局异常钩子 ----------
+    if "def _install_excepthooks" in main_src and "_install_excepthooks()" in main_src:
+        ok("main.py 安装全局异常钩子")
+    else:
+        bad("main.py 没有安装全局异常钩子（pythonw 下异常会凭空消失）")
+    if "threading.excepthook" in main_src:
+        ok("子线程异常也接了钩子（threading.excepthook）")
+    else:
+        bad("子线程异常没接钩子")
+    if "traceback.print_exception(exc_type, exc, tb, file=_log_fp)" in main_src:
+        ok("异常堆栈写入 app.log（带时间戳）")
+    else:
+        bad("异常堆栈没有写入 app.log")
+
+    # ---------- SSE 静态结构 ----------
+    if '"/api/events"' in srv_src and "text/event-stream" in srv_src:
+        ok("后端提供 /api/events（text/event-stream）")
+    else:
+        bad("后端缺少 /api/events 推送端点")
+    if "Transfer-Encoding" in srv_src and "def _chunk" in srv_src:
+        ok("长连接用 chunked 分片，边产生边发（不攒包）")
+    else:
+        bad("SSE 没有用 chunked 分片")
+    if "select.select([self.connection]" in srv_src:
+        ok("客户端断开后及时回收线程（peek 检测，不白占 1 小时）")
+    else:
+        bad("SSE 没有断连检测")
+    if "new EventSource(" in js_src and "startEvents()" in js_src:
+        ok("前端用 EventSource 接收推送")
+    else:
+        bad("前端没有接入 EventSource")
+    if "startPolling()" in js_src and "stopPolling()" in js_src:
+        ok("推送断了会自动退回 1 秒轮询（界面不会卡死）")
+    else:
+        bad("缺少轮询兜底")
+
+    # ---------- 托盘 / 检查更新 ----------
+    for label in ("打开日志目录", "检查更新"):
+        if label in main_src:
+            ok(f"托盘菜单含「{label}」")
+        else:
+            bad(f"托盘菜单缺「{label}」")
+    if "def check_update" in srv_src and "/api/update/check" in srv_src:
+        ok("检查更新：/api/update/check（界面按钮与托盘共用）")
+    else:
+        bad("缺少检查更新接口")
+
+    from app.server import _ver_tuple, check_update
+    if _ver_tuple("v0.6.0") > _ver_tuple("0.5.9") > _ver_tuple("0.5.0"):
+        ok("版本比较正确（0.6.0 > 0.5.9 > 0.5.0）")
+    else:
+        bad("版本比较函数有误")
+    u = check_update()
+    need = {"ok", "current", "latest", "has_update", "url", "message"}
+    if isinstance(u, dict) and need <= set(u):
+        # 离线/仓库未发布时 ok=False 是正常结果，只要不抛异常、字段齐全
+        ok(f"检查更新可安全降级（当前返回：{u['message']}）")
+    else:
+        bad("检查更新返回值缺字段")
+
+    # ---------- SSE 实测 ----------
+    from app.server import APIHandler, state
+
+    def next_event(resp, timeout=6):
+        t0 = time.time()
+        while time.time() - t0 < timeout:
+            line = resp.readline()
+            if not line:
+                return None
+            s = line.decode("utf-8", "replace").strip()
+            if s.startswith("data:"):
+                return json.loads(s[5:].strip())
+        return None
+
+    srv = None
+    try:
+        srv = ThreadingHTTPServer(("127.0.0.1", 0), APIHandler)
+        port = srv.server_address[1]
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+
+        resp = urllib.request.urlopen(
+            f"http://127.0.0.1:{port}/api/events?since=0", timeout=6)
+        first = next_event(resp)
+        if first and "state" in first and "last_id" in first:
+            ok("SSE 首帧立刻到达（含 state / last_id）")
+        else:
+            bad("SSE 首帧异常")
+
+        state.push_log("SSE 自检用日志", "info")
+        second = next_event(resp)
+        logs = (second or {}).get("logs") or []
+        if logs and logs[0].get("text") == "SSE 自检用日志":
+            ok("状态一变就推送（不用等下一次轮询）")
+        else:
+            bad("SSE 没有推送新增日志")
+        resp.close()
+
+        # 关掉客户端后线程应很快回收
+        time.sleep(1.2)
+        left = [t.name for t in threading.enumerate() if "process_request" in t.name]
+        if not left:
+            ok("客户端断开后服务端线程已回收")
+        else:
+            bad(f"SSE 线程未回收：{left}")
+    except Exception as e:
+        bad(f"SSE 实测失败：{e}")
+    finally:
+        if srv is not None:
+            try:
+                srv.shutdown()
+            except Exception:
+                pass
+
+
 # ---------------------------------------------------------------- 5. 语法
 def check_syntax() -> None:
     section("5. Python 语法与导入")
@@ -565,6 +696,7 @@ def main() -> int:
     check_daily()
     check_server_day()
     check_vision_and_log()
+    check_engineering()
     check_input_method()
     check_floatlog_interact()
     check_blocked_flow()

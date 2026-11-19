@@ -232,30 +232,79 @@ function renderState(s) {
 
 function appendLogs(logs) {
   const box = $("#logBox");
-  logs.forEach(l => {
+  // 去重：SSE 断线重连时服务端会按旧的 since 重发，过滤掉已经显示过的
+  // （id 单调递增，比拼文本更可靠）
+  const fresh = (logs || []).filter(l => Number(l.id) > lastLogId);
+  fresh.forEach(l => {
     lastLogId = Math.max(lastLogId, Number(l.id));
     const div = document.createElement("div");
     div.className = `log-line log-${l.level}`;
     div.innerHTML = `<span class="log-time">[${esc(l.time)}]</span><span class="log-text">${esc(l.text)}</span>`;
     box.appendChild(div);
   });
-  if (logs.length) box.scrollTop = box.scrollHeight;
+  if (fresh.length) box.scrollTop = box.scrollHeight;
+}
+
+/* 一次状态渲染：SSE 推送和（兜底）轮询共用同一套逻辑，避免两份代码走偏 */
+function applyState(s) {
+  renderState(s);
+  appendLogs(s.logs);
+  // 兑换结果一变，待兑换库就跟着变（成功的码移出）→ 刷新一次。
+  // 用统计值做签名，没变化就不请求，避免每次都拉一遍码库。
+  const sig = JSON.stringify([s.stats, s.pending]);
+  if (sig !== lastLibSig) {
+    lastLibSig = sig;
+    loadCodes();
+  }
 }
 
 async function poll() {
   try {
     const s = await api("/api/state?since=" + lastLogId);
-    renderState(s);
-    appendLogs(s.logs);
-    // 兑换结果一变，待兑换库就跟着变（成功的码移出）→ 刷新一次。
-    // 用统计值做签名，没变化就不请求，避免每秒都拉一次码库。
-    const sig = JSON.stringify([s.stats, s.pending]);
-    if (sig !== lastLibSig) {
-      lastLibSig = sig;
-      loadCodes();
-    }
+    applyState(s);
   } catch (e) { /* 服务暂不可用时忽略 */ }
 }
+
+/* ---------- 实时推送：SSE（v0.6.0 起替代 1 秒轮询） ----------
+   以前每秒 GET 一次 /api/state；现在后端 /api/events 挂一条长连接，
+   状态一变就推（没变化就不发，空闲时几乎零流量）。
+   SSE 断了会自己重连；连不上就自动退回 1 秒轮询，保证界面不会"卡死"。 */
+let es = null;
+
+function startEvents() {
+  if (!("EventSource" in window)) { startPolling(); return; }
+  try {
+    es = new EventSource("/api/events?since=" + lastLogId);
+  } catch (e) {
+    startPolling();
+    return;
+  }
+  es.onopen = () => stopPolling();          // 连上了就停掉兜底轮询
+  es.onmessage = (ev) => {
+    try {
+      stopPolling();
+      applyState(JSON.parse(ev.data));
+    } catch (e) { /* 单帧解析失败不影响后续 */ }
+  };
+  es.onerror = () => { /* EventSource 会自动重连，看门狗负责兜底 */ };
+}
+
+function startPolling() {
+  if (pollTimer) return;
+  pollTimer = setInterval(poll, 1000);
+}
+
+function stopPolling() {
+  if (!pollTimer) return;
+  clearInterval(pollTimer);
+  pollTimer = null;
+}
+
+/* 看门狗：长连接不是 OPEN（断了/被系统挂起）就退回轮询；恢复后 onopen 再切回推送 */
+setInterval(() => {
+  if (es && es.readyState === EventSource.OPEN) { stopPolling(); return; }
+  startPolling();
+}, 3000);
 
 /* ---------- 兑换（一步式）+ 已用核对 ---------- */
 // 结果类型 → 显示用的短标签 + 颜色 class 后缀
@@ -603,9 +652,25 @@ $("#btnCopyQQ")?.addEventListener("click", async () => {
   toast(ok ? `QQ ${qq} 已复制` : `QQ：${qq}`);
 });
 
-$("#btnCheckUpdate")?.addEventListener("click", () => {
-  const v = versionInfo?.version || "v0.5.0";
-  toast(`当前已是最新版本 ${v}（开发中版本，暂未接入在线更新）`);
+$("#btnCheckUpdate")?.addEventListener("click", async () => {
+  toast("正在检查更新…");
+  let r;
+  try {
+    r = await api("/api/update/check");
+  } catch (e) {
+    toast("检查更新失败：服务无响应");
+    return;
+  }
+  if (!r || !r.ok) {
+    toast(r?.message || "检查更新失败");
+    return;
+  }
+  if (r.has_update) {
+    toast(`发现新版本 ${r.latest}（当前 ${r.current}），已打开下载页`);
+    try { window.open(r.url, "_blank"); } catch (e) { }
+  } else {
+    toast(`已是最新版本 ${r.current}`);
+  }
 });
 
 /* ---------- 启动 ---------- */
@@ -614,5 +679,5 @@ $("#btnCheckUpdate")?.addEventListener("click", () => {
 gotoPage(location.hash.slice(1) || "redeem", false);
 loadCodes();
 loadVersion();
-poll();
-pollTimer = setInterval(poll, 1000);
+poll();            // 先同步拉一次，首屏不空白
+startEvents();     // 之后交给推送（连不上会自动退回轮询）

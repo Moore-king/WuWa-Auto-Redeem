@@ -52,7 +52,22 @@ def signed32(v: int) -> int:
 
 
 def move(x, y):
-    win32api.SetCursorPos((int(x), int(y)))
+    """移动真实光标。
+
+    ⚠️ 自动化环境里 SetCursorPos 偶发失败（桌面正忙/被别的进程占着输入队列，
+    返回 pywintypes.error(0, 'SetCursorPos')）。这是**环境问题不是代码问题**，
+    重试几次即可；三次都失败才真的报错。
+    """
+    last = None
+    for _ in range(3):
+        try:
+            win32api.SetCursorPos((int(x), int(y)))
+            break
+        except Exception as e:  # pywintypes.error
+            last = e
+            time.sleep(0.2)
+    else:
+        raise last  # type: ignore[misc]
     time.sleep(0.05)
 
 

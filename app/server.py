@@ -6,7 +6,10 @@
 from __future__ import annotations
 
 import json
+import select
+import socket
 import threading
+import time
 import traceback
 from collections import deque
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
@@ -28,7 +31,7 @@ except Exception:  # pragma: no cover
 from .paths import ROOT, capture_out_dir, gui_dir, templates_dir
 from .version import (
     APP_NAME, APP_SUBTITLE, AUTHOR, CONTACT_QQ, COPYRIGHT_YEAR,
-    GITHUB_URL, GITHUB_USER, VERSION, VERSION_DISPLAY,
+    GITHUB_REPO, GITHUB_URL, GITHUB_USER, VERSION, VERSION_DISPLAY,
 )
 
 GUI_DIR = gui_dir()
@@ -327,6 +330,70 @@ class AppState:
 state = AppState()
 
 
+# ---------------------------------------------------------------- 检查更新
+def _ver_tuple(text: str) -> tuple:
+    """"v0.6.0" / "0.6" → (0, 6, 0)，用于比较大小。解析不出的段按 0 算。"""
+    nums = []
+    for part in str(text or "").lstrip("vV").replace("-", ".").split("."):
+        digits = "".join(ch for ch in part if ch.isdigit())
+        nums.append(int(digits) if digits else 0)
+    while len(nums) < 3:
+        nums.append(0)
+    return tuple(nums[:3])
+
+
+def check_update() -> Dict[str, Any]:
+    """查 GitHub 最新 Release，和本地版本比较。
+
+    返回 {ok, current, latest, has_update, url, message}。
+    网络不通 / 仓库还没发 Release 时 ok=False，message 是给人看的一句话
+    —— 界面和托盘直接显示它，不要把异常抛给调用方。
+    """
+    import urllib.request
+
+    current = VERSION
+    api = f"https://api.github.com/repos/{GITHUB_USER}/{GITHUB_REPO}/releases/latest"
+    try:
+        req = urllib.request.Request(api, headers={
+            "User-Agent": "WuWaAutoRedeem",
+            "Accept": "application/vnd.github+json",
+        })
+        with urllib.request.urlopen(req, timeout=6) as resp:
+            data = json.loads(resp.read().decode("utf-8", "replace"))
+    except Exception as e:
+        return {
+            "ok": False,
+            "current": current,
+            "latest": None,
+            "has_update": False,
+            "url": GITHUB_URL,
+            "message": "暂时查不到更新（GitHub 仓库可能还没发布 Release，或网络不通）",
+            "error": str(e)[:120],
+        }
+
+    tag = str(data.get("tag_name") or "").strip().lstrip("vV")
+    url = str(data.get("html_url") or GITHUB_URL)
+    if not tag:
+        return {
+            "ok": False,
+            "current": current,
+            "latest": None,
+            "has_update": False,
+            "url": GITHUB_URL,
+            "message": "最新 Release 没有版本号，无法比较",
+        }
+    has = _ver_tuple(tag) > _ver_tuple(current)
+    return {
+        "ok": True,
+        "current": current,
+        "latest": f"v{tag}",
+        "has_update": has,
+        "url": url,
+        "message": (f"发现新版本 v{tag}（当前 v{current}）" if has
+                    else f"已是最新版本 v{current}"),
+    }
+
+
 class APIHandler(SimpleHTTPRequestHandler):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, directory=str(GUI_DIR), **kwargs)
@@ -341,6 +408,58 @@ class APIHandler(SimpleHTTPRequestHandler):
         self.send_header("Pragma", "no-cache")
         self.send_header("Expires", "0")
         super().end_headers()
+
+    # ---------- SSE：状态实时推送 ----------
+    def _chunk(self, data: bytes) -> None:
+        """写一个 HTTP chunked 分片（浏览器按到达顺序解析）。"""
+        self.wfile.write(b"%x\r\n" % len(data) + data + b"\r\n")
+        self.wfile.flush()
+
+    def _events(self, since: int) -> None:
+        """GET /api/events：一条长连接，状态一变就推（v0.6.0 替代 1 秒轮询）。
+
+        细节：
+          - `since` = 客户端已有的最后一个日志 id，只补发比它新的日志；
+          - 快照内容没变就不发（空闲时几乎零流量），每 15 秒发一个注释帧保活；
+          - 单连接最长 1 小时，到点主动断开，浏览器 EventSource 会自动重连；
+          - 用户关掉界面 → 写入抛 BrokenPipe → 退出循环，线程回收。
+        """
+        self.protocol_version = "HTTP/1.1"
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream; charset=utf-8")
+        self.send_header("Transfer-Encoding", "chunked")
+        self.send_header("Connection", "close")
+        self.send_header("X-Accel-Buffering", "no")
+        self.end_headers()
+        self.close_connection = True
+        last_payload = ""
+        last_ping = time.time()
+        deadline = time.time() + 3600
+        try:
+            while time.time() < deadline:
+                # 客户端（界面窗口）已经关掉了？空闲时我们不写数据，
+                # 光靠 BrokenPipe 发现不了，会白占一个线程到 1 小时后。
+                # 所以每轮 peek 一下 socket：可读且读到 b"" = 对端已关闭。
+                try:
+                    ready, _, _ = select.select([self.connection], [], [], 0)
+                    if ready and not self.connection.recv(1, socket.MSG_PEEK):
+                        break
+                except Exception:
+                    break
+                snap = state.log_snapshot(since)
+                since = int(snap.get("last_id") or since)
+                payload = json.dumps(snap, ensure_ascii=False)
+                if payload != last_payload:
+                    last_payload = payload
+                    self._chunk(f"data: {payload}\n\n".encode("utf-8"))
+                if time.time() - last_ping > 15:
+                    last_ping = time.time()
+                    self._chunk(b": ping\n\n")
+                time.sleep(0.4)
+        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+            pass
+        except Exception:
+            pass
 
     # ---------- GET ----------
     def do_GET(self):
@@ -364,6 +483,18 @@ class APIHandler(SimpleHTTPRequestHandler):
                 self.wfile.write(fpath.read_bytes())
             else:
                 self.send_error(404)
+            return
+        if path == "/api/events":
+            qs = parse_qs(parsed.query)
+            try:
+                since = int(qs.get("since", ["0"])[0])
+            except (TypeError, ValueError):
+                since = 0
+            self._events(since)
+            return
+        if path == "/api/update/check":
+            # 「检查更新」按钮 / 托盘菜单共用
+            self._json(check_update())
             return
         if path == "/api/state":
             qs = parse_qs(parsed.query)
