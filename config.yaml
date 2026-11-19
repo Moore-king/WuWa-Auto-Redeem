@@ -3,8 +3,8 @@ redeem:
   delay_after_click: 0.45
   delay_after_input: 0.35
   per_code_timeout: 12
-  interval_between_codes: 5.0
-  daily_limit: 15
+  interval_between_codes: 5
+  daily_limit: 0
   scroll_down_steps: 6
   stop_on_failure: false
   recognition_threshold: 0.82
@@ -15,7 +15,7 @@ window:
   title_keyword: 鸣潮
   capture_backend: mss
   activate_before_start: true
-  background_mode: true
+  background_mode: false
   input_method: post
   stop_hotkey: f10
 ui:

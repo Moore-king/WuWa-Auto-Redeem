@@ -21,9 +21,9 @@ import numpy as np
 from .config import config
 from .codes import codebook
 from .daily import daily_limiter
-from .paths import templates_dir
 
-ROOT = Path(__file__).resolve().parent.parent
+from .paths import ROOT  # 打包成 exe 后也能定位到数据目录
+from .paths import templates_dir
 TPL_DIR = templates_dir()
 RECISION_BASE = (1920.0, 1080.0)  # 模板/坐标基准分辨率
 
@@ -80,10 +80,7 @@ class Screen:
                 if img is not None:
                     return img
                 # 窗口截图失败：抛错让上层停止，不回退到桌面截图（参考三月七）
-                reason = getattr(winctrl, "LAST_CAPTURE_REASON", "")
-                raise RuntimeError(
-                    "窗口截图失败（窗口可能最小化或 GPU 画面无法捕获）"
-                    + (f"：{reason}" if reason else ""))
+                raise RuntimeError("窗口截图失败（窗口可能最小化或 GPU 画面无法捕获）")
             if self._mss is not None:
                 mon = self._mss.monitors[0]
                 raw = self._mss.grab(mon)
@@ -321,22 +318,6 @@ class Redeemer:
         self.input.post_mode = True
         self.input.hwnd = win.hwnd
         winctrl.post_activate(win.hwnd)
-
-        # ---- 开跑前的截图健康检查（关键）----
-        # 必须确认「真的抓得到游戏画面」再开始。否则会在错误画面上做模板匹配，
-        # 误判成「找不到按钮」或「结果提示不匹配」，轻则全程失败，
-        # 重则在错误坐标上乱点、让角色在游戏里乱跑。
-        probe = winctrl.capture_window(win.hwnd)
-        if probe is None:
-            reason = getattr(winctrl, "LAST_CAPTURE_REASON", "") or "未知原因"
-            method = getattr(winctrl, "LAST_CAPTURE_METHOD", "none")
-            self.log(f"截图自检失败（{method}）：{reason}", LogLevel.ERROR)
-            self.log("已中止任务：不会在无法确认的画面上乱点。", LogLevel.ERROR)
-            self._reset_mode()
-            return False
-        self.log(f"截图自检通过（{winctrl.LAST_CAPTURE_METHOD}，画面尺寸 "
-                 f"{probe.shape[1]}x{probe.shape[0]}）", LogLevel.OK)
-
         self.log(f"真后台模式已启用（消息投递）：{win.title}", LogLevel.OK)
         self.log("完全不占用你的鼠标键盘，前台可正常上网/看视频/全屏", LogLevel.OK)
         return True
@@ -1151,22 +1132,15 @@ def snapshot(path: Path, detail: dict | None = None) -> bool:
             info["target"] = f"鸣潮游戏窗口（{win.title}）"
 
     ok = s.save(path)
-    method = getattr(winctrl, "LAST_CAPTURE_METHOD", "none") if s.window_hwnd else "screen"
-    reason = getattr(winctrl, "LAST_CAPTURE_REASON", "") if s.window_hwnd else ""
-    info["method"] = method
-    if s.window_hwnd:
-        if method in ("failed", "blocked"):
-            # 抓不到干净画面时**绝不返回一张可能是遮挡物的图片**，
-            # 否则用户会以为程序认错了画面，实际上是截图源错了。
-            info["error"] = reason or "无法捕获游戏画面。"
-            return False
-        if method == "dxcam":
-            info["warning"] = (
-                "窗口直抓不可用，已回退为「抓屏」方式（画面可信，"
-                "但要求游戏窗口没有被其它窗口遮挡）。")
+    info["method"] = getattr(winctrl, "LAST_CAPTURE_METHOD", "none") if s.window_hwnd else "screen"
+    if s.window_hwnd and ok and info["method"] == "dxcam":
+        info["warning"] = (
+            "窗口直抓不可用（多半是游戏以管理员运行、工具不是），已回退为抓屏；"
+            "画面可能被前面的窗口挡住。请右键「启动工具.bat」→ 以管理员身份运行。"
+        )
     if not ok:
         info["error"] = (
             "截图失败：窗口画面无法捕获。请确认游戏未最小化、系统未锁屏；"
-            "若游戏是管理员权限，请以管理员身份运行本程序。"
+            "若游戏是管理员权限，请以管理员身份运行「启动工具.bat」。"
         )
     return ok

@@ -280,35 +280,46 @@ def check_server_day() -> None:
     else:
         bad("blocked.py 与 daily.py 的日切实现不一致")
 
-    # 端到端：凌晨 2 点记的次数，04:00 之后应归零
-    tmp = tempfile.mkdtemp(prefix="srvday_")
-    fpath = Path(tmp) / "daily_usage.json"
-    try:
-        d = DailyLimiter(fpath)
-        today = server_day(datetime.now())
-        # 「凌晨 2 点」属于**前一个**服务器日。今天 04:00 之后跑这段测试时，
-        # prev_day 和 today 本来就是同一天，用同一个值写进去再断言「今天应为 0」
-        # 会自己跟自己打架（2026-11-19 22:00 实测就是这么挂的）。
-        # 这里显式取「今天的前一天」，模拟跨日场景。
-        prev_day = (datetime.fromisoformat(today) - timedelta(days=1)).date().isoformat()
-        d.record_attempt("NIGHT1", day=prev_day)
-        d.record_attempt("NIGHT2", day=prev_day)
-        if d.count(day=prev_day) != 2:
-            bad(f"前一天的服务器日应有 2 次记录，实际 {d.count(day=prev_day)}")
-        else:
-            ok("凌晨的尝试记在【前一个服务器日】名下")
+        # 端到端：凌晨 2 点记的次数，04:00 之后应归零
+        tmp = tempfile.mkdtemp(prefix="srvday_")
+        fpath = Path(tmp) / "daily_usage.json"
+        try:
+            d = DailyLimiter(fpath)
+            now = datetime.now()
+            today = server_day(now)
+            # 模拟「凌晨 2 点」：从现在往前推足够多的小时，保证落进
+            # 凌晨时段（<04:00）。用 10 小时是安全的（12 点 → 02 点）。
+            prev_day = server_day(now - timedelta(hours=10))
+            d.record_attempt("NIGHT1", day=prev_day)
+            d.record_attempt("NIGHT2", day=prev_day)
+            if d.count(day=prev_day) != 2:
+                bad(f"前一个服务器日应有 2 次记录，实际 {d.count(day=prev_day)}")
+            else:
+                ok("凌晨的尝试记在【前一个服务器日】名下")
 
-        # 今天的服务器日（04:00 起）是新的桶 → 计数 0
-        if today == prev_day:
-            ok(f"当前时刻在 04:00 之后，服务器日 = {today}")
-        else:
-            ok(f"当前时刻在 04:00 之前，服务器日 = {today}（含凌晨时段）")
-        if d.count(day=today) != 0:
-            bad(f"新服务器日的计数应为 0，实际 {d.count(day=today)}")
-        else:
-            ok("04:00 之后是新的一天 → 计数归零（这正是用户报的 bug）")
-    finally:
-        shutil.rmtree(tmp, ignore_errors=True)
+            # 关键：跨过 04:00 之后，计数归零
+            if now.hour >= 4:
+                # 现在在 04:00 之后 → 10 小时前落在昨天那个服务器日
+                if today == prev_day:
+                    bad("04:00 之后，10 小时前应该属于前一个服务器日")
+                else:
+                    ok(f"04:00 之后：新服务器日 {today} ≠ 昨天的 {prev_day}")
+                    if d.count(day=today) != 0:
+                        bad(f"新服务器日的计数应为 0，实际 {d.count(day=today)}")
+                    else:
+                        ok("跨过 04:00 → 计数归零（这正是用户报的 bug）")
+            else:
+                # 现在在 04:00 之前 → 今天的服务器日还是「昨天」那个
+                if today != prev_day:
+                    bad("04:00 之前，今天和昨天的服务器日应该相同")
+                else:
+                    ok(f"04:00 之前：仍在同一个服务器日 {today}（凌晨时段）")
+                    if d.count(day=today) != 2:
+                        bad(f"同一服务器日计数应为 2，实际 {d.count(day=today)}")
+                    else:
+                        ok("凌晨时段没被提前清零（凌晨 2 点的计数还在）")
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
 
 
 # ---------------------------------------------------------------- 5. 语法
@@ -343,6 +354,83 @@ def check_syntax() -> None:
             bad(f"import {mod} 失败：{e}")
 
 
+def check_floatlog_interact() -> None:
+    """悬浮窗交互自检（拖拽/缩放/滚轮/右键菜单/命中分区）。
+
+    单独放在 tools/verify_floatlog.py 里，因为它会真的创建窗口、
+    投递消息，耗时约 5 秒，不适合和纯静态检查混在一起。
+    """
+    import subprocess
+    script = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                          "verify_floatlog.py")
+    try:
+        r = subprocess.run([sys.executable, script], capture_output=True,
+                           text=True, timeout=90)
+    except Exception as e:
+        bad(f"悬浮窗交互自检无法运行：{e}")
+        return
+    if r.returncode == 0:
+        # 只摘最后一行结论，避免刷屏
+        tail = [x for x in (r.stdout or "").splitlines() if "通过" in x]
+        ok("悬浮窗交互自检 " + (tail[-1].strip() if tail else ""))
+    else:
+        bad("悬浮窗交互自检未通过")
+        for line in (r.stdout or "").splitlines():
+            if "FAIL" in line:
+                print("     " + line.strip())
+        if r.stderr:
+            for line in r.stderr.splitlines()[-5:]:
+                print("     " + line.strip())
+
+
+def check_input_method() -> None:
+    """兑换码输入方式自检（剪贴板 + 游戏自带粘贴图标）。"""
+    import subprocess
+    script = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                          "verify_input.py")
+    try:
+        r = subprocess.run([sys.executable, script], capture_output=True,
+                           text=True, timeout=120)
+    except Exception as e:
+        bad(f"输入方式自检无法运行：{e}")
+        return
+    if r.returncode == 0:
+        tail = [x for x in (r.stdout or "").splitlines() if "通过" in x]
+        ok("兑换码输入自检 " + (tail[-1].strip() if tail else ""))
+    else:
+        bad("兑换码输入自检未通过")
+        for line in (r.stdout or "").splitlines():
+            if "FAIL" in line:
+                print("     " + line.strip())
+        if r.stderr:
+            for line in r.stderr.splitlines()[-5:]:
+                print("     " + line.strip())
+
+
+def check_blocked_flow() -> None:
+    """合并执行「撞墙处理 & 每日次数」自检（独立脚本，见 tools/verify_blocked.py）。"""
+    import subprocess
+    script = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                          "verify_blocked.py")
+    try:
+        r = subprocess.run([sys.executable, script], capture_output=True,
+                           text=True, timeout=180)
+    except Exception as e:
+        bad(f"撞墙自检无法运行：{e}")
+        return
+    if r.returncode == 0:
+        tail = [x for x in (r.stdout or "").splitlines() if "通过" in x]
+        ok("撞墙处理自检 " + (tail[-1].strip() if tail else ""))
+    else:
+        bad("撞墙处理自检未通过")
+        for line in (r.stdout or "").splitlines():
+            if "✗" in line:
+                print("     " + line.strip())
+        if r.stderr:
+            for line in r.stderr.splitlines()[-5:]:
+                print("     " + line.strip())
+
+
 def main() -> int:
     print("鸣潮自动兑换工具 · 回归自检")
     check_syntax()
@@ -351,6 +439,9 @@ def main() -> int:
     check_button_match()
     check_daily()
     check_server_day()
+    check_input_method()
+    check_floatlog_interact()
+    check_blocked_flow()
 
     print("\n" + "=" * 60)
     if FAILURES:

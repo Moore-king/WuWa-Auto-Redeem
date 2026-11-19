@@ -7,7 +7,6 @@ from __future__ import annotations
 
 import json
 import threading
-import time
 import traceback
 from collections import deque
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
@@ -26,9 +25,15 @@ try:  # 悬浮日志窗依赖 pywin32，缺了就降级（不影响主功能）
 except Exception:  # pragma: no cover
     FloatingLog = None
 
-ROOT = Path(__file__).resolve().parent.parent
-GUI_DIR = ROOT / "app" / "gui"
-CAPTURE_DIR = ROOT / "assets" / "templates"
+from .paths import ROOT, capture_out_dir, gui_dir, templates_dir
+from .version import (
+    APP_NAME, APP_SUBTITLE, AUTHOR, CONTACT_QQ, COPYRIGHT_YEAR,
+    GITHUB_URL, GITHUB_USER, VERSION, VERSION_DISPLAY,
+)
+
+GUI_DIR = gui_dir()
+CAPTURE_DIR = capture_out_dir()    # 可写：截图落盘
+TEMPLATE_DIR = templates_dir()      # 只读：模板（可能是打包内置的那份）
 
 MAX_LOG = 400
 
@@ -41,40 +46,65 @@ class AppState:
         # 四个统计框的【唯一数据源】。
         # 不再从日志或 codebook.pending 现算——那会导致兑换完/取消后"待兑换"还挂着数字。
         self.session = {"success": 0, "failed": 0, "skipped": 0, "pending": 0}
-        self.redeemer = Redeemer(log=self.push_log, on_result=self.on_result,
-                                  on_daily_limit=self.on_daily_limit,
-                                  on_blocked=self.on_blocked_reached)
-        self._worker: threading.Thread | None = None
-        # 悬浮日志窗（阶段二）：与网页日志同源，游戏在前台也能看到进度
-        self._float = None
-        self._float_ok = FloatingLog is not None
-        # 真后台能力诊断缓存（5 秒 TTL，避免每次轮询都抓一次图）
-        self._cap_diag: dict | None = None
-        # 撞墙状态（服务器限流）：常驻到次日 04:00 自动解除。
-        # 13:30 那版这里没初始化，但 log_snapshot() 已经在读这三个属性，
-        # 导致 /api/state 直接抛 AttributeError、界面拿不到状态。
+        # 撞到游戏限流（今日尝试次数用完）时的状态，界面要显示醒目提示条。
+        # remaining = 保留在待兑换库里的码数
+        # blocked_at / reset_at —— 状态**持久化**在 data/blocked_state.json，
+        # 重启软件后红条依然在，直到服务器时间次日 04:00 自动解除。
         self.blocked = False
         self.blocked_remaining = 0
         self.blocked_at = ""
         self.blocked_reset_at = ""
-        self._load_blocked_state()
+        self.redeemer = Redeemer(log=self.push_log, on_result=self.on_result,
+                                  on_daily_limit=self.on_daily_limit,
+                                  on_blocked=self.on_blocked)
+        self._worker: threading.Thread | None = None
+        # 悬浮日志窗（阶段二）：与网页日志同源，游戏在前台也能看到进度
+        self._float = None
+        self._float_ok = FloatingLog is not None
+        # 启动时把上次撞墙的状态读回来（进程重启不丢红条）
+        self._load_blocked()
 
-    def _load_blocked_state(self) -> None:
-        """启动时把上次残留的撞墙状态读回来（过了 04:00 会自动清除）。"""
+    # ---------- 撞墙状态（持久化） ----------
+    def _load_blocked(self) -> None:
+        """从磁盘恢复撞墙状态。
+
+        blocked_state.current() 会在过了服务器 04:00 日切点后自动返回 None
+        并清掉文件 —— 所以重启后如果已经过了 04:00，红条不会回来。
+        """
+        with self.lock:
+            st = blocked_state.current()
+            if not st:
+                self.blocked = False
+                self.blocked_remaining = 0
+                self.blocked_at = ""
+                self.blocked_reset_at = ""
+                return
+            self.blocked = True
+            self.blocked_at = str(st.get("blocked_at") or "")
+            self.blocked_reset_at = str(st.get("reset_at") or "")
+            self.blocked_remaining = self._pending_count(
+                int(st.get("remaining") or 0))
+            self.push_log(
+                f"检测到上次撞到游戏限流（{self.blocked_at}），"
+                f"服务器时间 {self.blocked_reset_at[:16].replace('T', ' ')} 后自动恢复兑换",
+                LogLevel.WARN)
+
+    def _pending_count(self, fallback: int = 0) -> int:
+        """待兑换库里还剩多少个码（优先按码库实算，存的值只作兜底）。"""
         try:
-            data = blocked_state.current()
+            n = len(codebook.pending(
+                server=str(config.get("redeem.server", "cn")), skip_used=True))
+            return n if n > 0 else max(0, int(fallback or 0))
         except Exception:
-            return
-        if not data:
-            return
-        self.blocked = True
-        self.blocked_remaining = int(data.get("remaining") or 0)
-        self.blocked_at = str(data.get("blocked_at") or "")
-        self.blocked_reset_at = str(data.get("reset_at") or "")
+            return max(0, int(fallback or 0))
 
     # ---------- 批次统计（供界面四个框显示） ----------
     def begin_batch(self, n: int) -> None:
-        """粘贴一批码时调用：待兑换=n，其余归零。"""
+        """粘贴一批码时调用：待兑换=n，其余归零。
+
+        注意：**不清撞墙状态**。撞墙是服务器侧的每日限制，
+        换一批码照样撞；红条要一直挂到次日 04:00 才自动消失。
+        """
         with self.lock:
             self.session = {
                 "success": 0, "failed": 0, "skipped": 0,
@@ -90,9 +120,14 @@ class AppState:
             self.session["pending"] = max(0, self.session["pending"] - 1)
 
     def finish_batch(self) -> None:
-        """兑换完成或中途取消：待兑换必须归零，不留下悬空数字。"""
+        """兑换完成或中途取消：待兑换必须归零，不留下悬空数字。
+
+        例外：**撞到限流暂停**时不能归零 —— 剩余的码确实还留在待兑换库里，
+        待兑换数应该如实显示，否则用户以为码丢了。
+        """
         with self.lock:
-            self.session["pending"] = 0
+            if not self.blocked:
+                self.session["pending"] = 0
 
     def on_daily_limit(self, used: int, limit: int) -> None:
         """达到每日兑换上限时回调（界面高亮提示）。"""
@@ -100,24 +135,17 @@ class AppState:
             self.session["daily_used"] = used
             self.session["daily_limit"] = limit
 
-    def on_blocked_reached(self, remaining: int = 0) -> None:
-        """撞到游戏限流时回调。
+    def on_blocked(self, remaining: int) -> None:
+        """撞到游戏限流：任务暂停，剩余码保留在待兑换库。
 
-        剩余未兑码必须**如实保留在待兑换库里**（不 mark_used），
-        同时把状态持久化，常驻到次日 04:00 自动解除。
+        这里**落盘**：进程退出后重启，红条依然在，直到次日 04:00。
         """
-        remaining = max(0, int(remaining or 0))
-        try:
-            data = blocked_state.mark_blocked(remaining)
-        except Exception:
-            data = {}
         with self.lock:
+            st = blocked_state.mark_blocked(remaining)
             self.blocked = True
-            self.blocked_remaining = remaining
-            self.blocked_at = str(data.get("blocked_at") or "")
-            self.blocked_reset_at = str(data.get("reset_at") or "")
-            # 待兑换数如实反映库里还剩多少（不归零）
-            self.session["pending"] = remaining
+            self.blocked_remaining = self._pending_count(remaining)
+            self.blocked_at = str(st.get("blocked_at") or "")
+            self.blocked_reset_at = str(st.get("reset_at") or "")
 
     def reset_stats(self) -> None:
         """清空日志 / 新批次 / 程序重启：四个框全部归零。"""
@@ -204,49 +232,21 @@ class AppState:
             self._float_ok = False
             return False
 
-    def _capture_diag(self) -> dict:
-        """采集「真后台能力」诊断：权限、窗口、能否抓到干净画面。
-
-        这是最关键的健康指标：之前「截图截到工具自己」的根因就是
-        游戏以管理员运行、工具不是，导致 PrintWindow 被 UIPI 拦掉，
-        程序却静默回退到抓屏，抓到了压在前面的界面。
-        现在这个诊断直接告诉用户「能不能用」。
-        """
-        now = time.time()
-        if self._cap_diag and now - self._cap_diag["ts"] < 5.0:
-            return self._cap_diag
-        info: dict = {"ts": now}
-        try:
-            from . import winctrl
-            kw = str(config.get("window.title_keyword", "鸣潮"))
-            win = winctrl.find_window(kw)
-            info["elevated"] = winctrl.is_elevated()
-            info["game_found"] = win is not None
-            info["game_elevated"] = None
-            info["method"] = "none"
-            info["reason"] = ""
-            info["ok"] = False
-            if win is None:
-                info["reason"] = f"未找到标题含「{kw}」的游戏窗口"
-            elif winctrl.is_minimized(win.hwnd):
-                info["reason"] = "游戏窗口已最小化"
-            else:
-                info["game_elevated"] = winctrl.is_process_elevated(
-                    winctrl._pid_of(win.hwnd))
-                img = winctrl.capture_window(win.hwnd)
-                info["method"] = getattr(winctrl, "LAST_CAPTURE_METHOD", "none")
-                info["reason"] = getattr(winctrl, "LAST_CAPTURE_REASON", "")
-                info["ok"] = img is not None
-                if img is not None:
-                    info["size"] = f"{img.shape[1]}x{img.shape[0]}"
-        except Exception as e:
-            info["reason"] = f"诊断异常：{e}"
-        self._cap_diag = info
-        return info
-
     def log_snapshot(self, since: int = 0) -> Dict[str, Any]:
         limit = int(config.get("redeem.daily_limit", 15) or 0)
+        # 每次读状态都刷新一次撞墙状态：过了服务器 04:00 日切点就自动解除。
         with self.lock:
+            if self.blocked:
+                st = blocked_state.current()
+                if not st:
+                    self.blocked = False
+                    self.blocked_remaining = 0
+                    self.blocked_at = ""
+                    self.blocked_reset_at = ""
+                else:
+                    self.blocked_reset_at = str(st.get("reset_at") or "")
+                    self.blocked_remaining = self._pending_count(
+                        int(st.get("remaining") or 0))
             items = [x for x in self.logs if int(x["id"]) > since]
             return {
                 "state": self.redeemer.state.value,
@@ -266,13 +266,19 @@ class AppState:
                 # 撞到游戏限流（今日尝试次数用完）→ 界面显示醒目提示条
                 "blocked": self.blocked,
                 "blocked_remaining": self.blocked_remaining,
+                "blocked_at": self.blocked_at,
+                "blocked_reset_at": self.blocked_reset_at,
                 "interval": float(config.get("redeem.interval_between_codes", 5.0) or 5.0),
                 "background": bool(config.get("window.background_mode", False)),
                 "input_method": "post",
                 "float_visible": bool(self._float.visible) if self._float else False,
                 "float_available": self._float_ok,
-                # 真后台能力诊断：能否抓到干净的游戏画面
-                "capture": self._capture_diag(),
+                # 悬浮窗详细状态（位置/大小/置顶/穿透/收起），供网页右侧说明面板显示
+                "float_info": (self._float.info() if self._float else {
+                    "visible": False, "topmost": True, "click_through": False,
+                    "collapsed": False,
+                    "pos": {"x": 0, "y": 0, "w": 0, "h": 0},
+                }),
                 "last_id": self._seq,
                 # 版本号：侧边栏和「关于」区块都从这里取（唯一来源 app/version.py）
                 "version": VERSION_DISPLAY,

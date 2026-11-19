@@ -1,1 +1,52 @@
-[]
+[
+  {
+    "code": "FTR9PUPVM6JZ",
+    "result": "used",
+    "at": "2026-11-18T22:00:00"
+  },
+  {
+    "code": "NYMGVW6LUZ9C",
+    "result": "used",
+    "at": "2026-11-18T22:00:00"
+  },
+  {
+    "code": "VWOJTB2NM55Q",
+    "result": "used",
+    "at": "2026-11-18T22:00:00"
+  },
+  {
+    "code": "7Z9MJWIJXE7S",
+    "result": "success",
+    "at": "2026-11-19T12:00:00"
+  },
+  {
+    "code": "49S65NYCEULI",
+    "result": "success",
+    "at": "2026-11-19T12:00:00"
+  },
+  {
+    "code": "7L3R85ZDOEHO",
+    "result": "success",
+    "at": "2026-11-19T12:00:00"
+  },
+  {
+    "code": "W54Q4KSUS5OH",
+    "result": "success",
+    "at": "2026-11-19T12:00:00"
+  },
+  {
+    "code": "NLOZX2RLV5QA",
+    "result": "success",
+    "at": "2026-11-19T12:00:00"
+  },
+  {
+    "code": "O4IF3VXJQJOL",
+    "result": "success",
+    "at": "2026-11-19T12:00:00"
+  },
+  {
+    "code": "D2F2D4STQAKU",
+    "result": "success",
+    "at": "2026-11-19T12:00:00"
+  }
+]

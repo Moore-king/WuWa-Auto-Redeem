@@ -228,12 +228,14 @@ function renderState(s) {
   if (fb) {
     if (!s.float_available) {
       fb.disabled = true;
-      fb.textContent = "🪟 悬浮窗不可用";
+      fb.textContent = "▣ 悬浮窗不可用";
     } else {
       fb.classList.toggle("on", !!s.float_visible);
-      fb.textContent = s.float_visible ? "🪟 隐藏悬浮窗" : "🪟 悬浮窗";
+      fb.textContent = s.float_visible ? "▣ 隐藏悬浮窗" : "▣ 悬浮窗";
     }
   }
+  // 右侧说明面板的实时状态
+  renderFloatGuide(s);
 }
 
 function appendLogs(logs) {
@@ -462,7 +464,7 @@ $("#btnSnap").addEventListener("click", async () => {
       $("#snapHint").style.display = "none";
       meta.className = r.warning ? "snap-meta bad" : "snap-meta";
       const src = r.method === "dxcam"
-        ? "抓屏回退（画面可信，但要求游戏窗口不被遮挡）"
+        ? "抓屏回退（可能被前排窗口挡住）"
         : (String(r.target || "").includes("鸣潮") ? "鸣潮游戏窗口" : "整个屏幕");
       meta.textContent = `截图来源：${src} — ${r.target || "未知"}${r.warning ? " ⚠ " + r.warning : ""}`;
       toast(r.warning ? "截图可用，但不是真正的后台窗口画面" : "截图已更新");
@@ -512,7 +514,7 @@ async function loadSettings() {
   }).join("") +
   `<div class="field full"><label><input type="checkbox" data-key="window.background_mode" ${getByPath(cfg, "window.background_mode") ? "checked" : ""}> 后台操作模式(游戏窗口放后面也能兑换，全程不占用鼠标键盘，不会把游戏切到前台)</label></div>
    <div class="field full"><label><input type="checkbox" data-key="redeem.stop_on_failure" ${getByPath(cfg, "redeem.stop_on_failure") ? "checked" : ""}> 遇到失败即停止</label></div>
-   <div class="field full"><label><input type="checkbox" data-key="ui.floating_log" ${getByPath(cfg, "ui.floating_log") ? "checked" : ""}> 兑换时弹出悬浮日志窗(游戏在前台也能看到进度，鼠标可穿透)</label></div>`;
+   <div class="field full"><label><input type="checkbox" data-key="ui.floating_log" ${getByPath(cfg, "ui.floating_log") ? "checked" : ""}> 兑换时弹出悬浮日志窗(游戏在前台也能看到进度，可拖动/缩放/滚轮查看历史)</label></div>`;
 }
 function getByPath(obj, path) {
   return path.split(".").reduce((o, k) => (o || {})[k], obj);

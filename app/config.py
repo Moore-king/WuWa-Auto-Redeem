@@ -9,7 +9,7 @@ from typing import Any, Dict
 
 import yaml
 
-ROOT = Path(__file__).resolve().parent.parent
+from .paths import ROOT  # 打包成 exe 后也能定位到数据目录
 CONFIG_PATH = ROOT / "config.yaml"
 DEFAULT_CONFIG_PATH = ROOT / "config.default.yaml"
 

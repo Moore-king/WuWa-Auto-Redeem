@@ -55,7 +55,6 @@
               </div>
             </div>
           </div>
-          <div id="healthBar" class="health-bar">正在检测真后台能力…</div>
           <div class="input-group">
             <textarea id="codeInput" rows="4" placeholder="每行一个兑换码，例如：&#10;WUTHERINGGIFT&#10;ABC123XYZ&#10;DEF456UVW"></textarea>
           </div>
@@ -136,15 +135,65 @@
           <div id="pendingList" class="pending-list"><span class="muted">暂无待兑换码</span></div>
         </div>
 
-        <div class="log-card">
-          <div class="card-head">
-            <h3>运行日志</h3>
-            <div class="head-tools">
-              <button id="btnFloatLog" class="btn btn-mini" title="在游戏画面上悬浮显示日志（点击穿透，不打断游戏）">🪟 悬浮窗</button>
-              <button id="btnClearLog" class="btn btn-mini">清空显示</button>
+        <div class="log-row">
+          <div class="log-card">
+            <div class="card-head">
+              <h3>运行日志</h3>
+              <div class="head-tools">
+                <button id="btnFloatLog" class="btn btn-mini" title="在游戏画面上悬浮显示日志（可拖动、缩放、滚轮翻历史、右键菜单）">▣ 悬浮窗</button>
+                <button id="btnClearLog" class="btn btn-mini">清空显示</button>
+              </div>
             </div>
+            <div id="logBox" class="log-box"></div>
           </div>
-          <div id="logBox" class="log-box"></div>
+
+          <!-- 悬浮窗使用说明（右侧） -->
+          <aside class="float-guide">
+            <div class="fg-head">
+              <h3>悬浮窗使用说明</h3>
+              <span class="fg-state" id="fgState">未显示</span>
+            </div>
+
+            <div class="fg-status" id="fgStatus">
+              <div><span class="fg-k">位置</span><span class="fg-v" id="fgPos">—</span></div>
+              <div><span class="fg-k">大小</span><span class="fg-v" id="fgSize">—</span></div>
+              <div><span class="fg-k">置顶</span><span class="fg-v" id="fgTop">—</span></div>
+              <div><span class="fg-k">穿透</span><span class="fg-v" id="fgPass">—</span></div>
+            </div>
+
+            <!-- 四个操作按钮：放在状态信息正下方（原先在面板最底部，
+                 用户反馈「这四个不要放在最底下，移上去」） -->
+            <div class="fg-actions">
+              <button id="btnFgToggle" class="btn btn-mini">显示悬浮窗</button>
+              <button id="btnFgReset" class="btn btn-mini">恢复默认大小</button>
+              <button id="btnFgTopmost" class="btn btn-mini">置顶：开</button>
+              <button id="btnFgThrough" class="btn btn-mini">穿透：关</button>
+            </div>
+
+            <div class="fg-sec">鼠标操作</div>
+            <div class="fg-list">
+              <div class="fg-row"><span class="fg-key">拖动</span><span class="fg-val">按住<em>标题栏</em>拖动窗口</span></div>
+              <div class="fg-row"><span class="fg-key">缩放</span><span class="fg-val">拖<em>右下角手柄</em>，或拖左/右/下边缘</span></div>
+              <div class="fg-row"><span class="fg-key">滚轮</span><span class="fg-val">正文区滚动，翻看历史日志</span></div>
+              <div class="fg-row"><span class="fg-key">双击</span><span class="fg-val">双击标题栏收起 / 展开</span></div>
+              <div class="fg-row"><span class="fg-key">右键</span><span class="fg-val">正文区右键，弹出菜单</span></div>
+            </div>
+
+            <div class="fg-sec">右键菜单</div>
+            <div class="fg-list fg-list-compact">
+              <div class="fg-row"><span class="fg-val">隐藏悬浮窗</span></div>
+              <div class="fg-row"><span class="fg-val">清空日志</span></div>
+              <div class="fg-row"><span class="fg-val">窗口置顶（可勾选）</span></div>
+              <div class="fg-row"><span class="fg-val">点击穿透（可勾选）</span></div>
+              <div class="fg-row"><span class="fg-val">恢复默认大小</span></div>
+            </div>
+
+            <div class="fg-tips">
+              <p>· 平时<strong>不抢游戏焦点</strong>；鼠标移出悬浮窗会自动把焦点还给游戏。</p>
+              <p>· 滚轮需要先<strong>点一下正文区</strong>拿到焦点才会生效。</p>
+              <p>· 勾了「点击穿透」后鼠标点不到它，只能用上面的按钮关掉。</p>
+            </div>
+          </aside>
         </div>
       </section>
 
