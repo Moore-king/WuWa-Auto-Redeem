@@ -676,6 +676,150 @@ def check_housekeeping() -> None:
         shutil.rmtree(tmp, ignore_errors=True)
 
 
+# ---------------------------------------------------------------- 4f. 打包
+def check_packaging() -> None:
+    """打包成 exe 前的四个坑（v0.6.2）。
+
+    这四个坑都是「源码跑得好好的，打成 exe 才炸」的类型：
+
+    1. 死依赖：pyautogui / mss 在 0.4.0 后已无引用，留着只会让体积变大、
+       还会连累 pyscreeze/pymsgbox/mouseinfo 一起被打进去（杀软误报常客）。
+    2. 默认配置打包后找不到：`config.default.yaml` 在包内（只读），
+       exe 同级没有 → 以前读不到 → 生成的 config.yaml 丢掉全部中文注释。
+    3. 没有 UAC 提权声明：游戏是管理员权限，本程序普通权限会被 UIPI 拦掉
+       截图和消息投递 → 表现成「找不到窗口 / 点了没反应」。
+    4. 目录不可写没有提示：放在 Program Files 下时 config/logs/data 全写不进，
+       而各处都是 `except OSError: pass`，用户完全猜不到原因。
+    """
+    section("4f. 打包前检查（死依赖 / 默认配置 / UAC / 目录可写）")
+
+    # ---- 1) 死依赖：requirements 与代码都要干净 ----
+    req_lines = [
+        ln.strip() for ln in (ROOT / "requirements.txt").read_text(encoding="utf-8").splitlines()
+        if ln.strip() and not ln.strip().startswith("#")
+    ]
+    for dead in ("pyautogui", "mss"):
+        if any(ln.lower().startswith(dead) for ln in req_lines):
+            bad(f"requirements.txt 里还有死依赖 {dead}")
+        else:
+            ok(f"requirements.txt 已移除死依赖 {dead}")
+
+    py_files = list((ROOT / "app").glob("*.py")) + [ROOT / "main.py"]
+    for dead in ("pyautogui", "mss"):
+        hits = [p.name for p in py_files
+                if f"import {dead}" in p.read_text(encoding="utf-8")]
+        if hits:
+            bad(f"仍有代码 import {dead}：{hits}")
+        else:
+            ok(f"全项目没有 import {dead}（删掉不会影响运行）")
+
+    # ---- 2) 打包配置 ----
+    spec_path = ROOT / "build_exe.spec"
+    if not spec_path.exists():
+        bad("缺少 build_exe.spec（PyInstaller 配置）")
+    else:
+        spec = spec_path.read_text(encoding="utf-8")
+        for token, label in [
+            ("uac_admin=True", "UAC 提权声明（双击自动请求管理员）"),
+            ("COLLECT(", "onedir 布局（启动快、不招杀软）"),
+            ("config.default.yaml", "默认配置打进包内"),
+            ('"app/gui"', "界面 html/css/js 打进包内"),
+            ("assets/templates", "模板图打进包内"),
+            ("upx=False", "未启用 UPX（避开误报重灾区）"),
+            ("console=False", "不弹黑色控制台窗口"),
+        ]:
+            if token in spec:
+                ok(f"build_exe.spec：{label}")
+            else:
+                bad(f"build_exe.spec 缺少：{label}")
+
+    # ---- 3) 默认配置定位（源码 + 模拟打包） ----
+    from app.paths import check_writable, default_config_path
+    p = default_config_path()
+    if p is not None and p.name == "config.default.yaml":
+        ok(f"默认配置可定位：{p.name}")
+    else:
+        bad("default_config_path() 找不到 config.default.yaml")
+
+    # 模拟「exe 同级没有、包内有」：这正是打包后第一次运行的真实处境
+    import app.config as cfgmod
+    tmp = Path(tempfile.mkdtemp())
+    try:
+        res = tmp / "_internal"
+        res.mkdir()
+        (res / "config.default.yaml").write_text(
+            "redeem:\n  daily_limit: 7\n", encoding="utf-8")
+        exe_dir = tmp / "dist"
+        exe_dir.mkdir()
+        orig = cfgmod.default_config_path
+        cfgmod.default_config_path = lambda: res / "config.default.yaml"
+        try:
+            cfg = cfgmod.Config(path=exe_dir / "config.yaml")
+        finally:
+            cfgmod.default_config_path = orig
+        got = cfg.get("redeem.daily_limit")
+        if got == 7:
+            ok("打包后能从包内读默认配置（daily_limit=7 生效）")
+        else:
+            bad(f"打包后没读到包内默认配置（daily_limit={got}，应为 7）")
+        if cfg.get("redeem.confirm_frames") == 2:
+            ok("包内配置缺失的键由内置 DEFAULTS 兜底")
+        else:
+            bad("内置 DEFAULTS 兜底失效")
+
+        # 首次运行生成 config.yaml：必须带中文注释
+        gen = exe_dir / "config.yaml"
+        created = cfgmod.ensure_config_file(gen)
+        text = gen.read_text(encoding="utf-8") if gen.exists() else ""
+        if created and "#" in text:
+            ok("首次运行自动生成 config.yaml（保留注释）")
+        else:
+            bad("首次运行没生成带注释的 config.yaml")
+        if cfgmod.ensure_config_file(gen) is False:
+            ok("已存在时不会覆盖用户配置")
+        else:
+            bad("重复调用会覆盖已有 config.yaml")
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+    # ---- 4) 目录可写检测 ----
+    if check_writable() == "":
+        ok("项目目录可写（正常情况不打扰用户）")
+    else:
+        bad(f"项目目录竟然不可写：{check_writable()}")
+    bogus = ROOT / "README.md" / "sub"   # 拿文件当目录用，必然失败
+    if check_writable(bogus):
+        ok("不可写目录能返回具体原因（不会静默失败）")
+    else:
+        bad("不可写目录没有被检测出来")
+
+    # 日志文件写不进去时不能崩
+    tmp = Path(tempfile.mkdtemp())
+    try:
+        from app.logutil import RotatingLog
+        blocker = tmp / "blocked"
+        blocker.write_text("x", encoding="utf-8")
+        lg = RotatingLog(blocker / "app.log")
+        if lg.ok is False and lg.write("hi\n") == 3:
+            ok("日志目录不可写时降级为静默（不拖垮主流程）")
+        else:
+            bad("日志目录不可写时仍会抛异常")
+        lg.close()
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+    # ---- 5) 接线：main.py 真的调了检测 ----
+    m = (ROOT / "main.py").read_text(encoding="utf-8")
+    if "def _check_writable" in m and "_check_writable()" in m.split("def main()", 1)[-1]:
+        ok("main() 启动时先检测目录可写，再继续")
+    else:
+        bad("main() 没有调用目录可写检测")
+    if "MessageBoxW" in m:
+        ok("目录不可写会弹原生提示框（pythonw 下唯一能告知用户的途径）")
+    else:
+        bad("目录不可写时没有提示框，用户只会看到双击没反应")
+
+
 # ---------------------------------------------------------------- 5. 语法
 def check_syntax() -> None:
     section("5. Python 语法与导入")
@@ -796,6 +940,7 @@ def main() -> int:
     check_vision_and_log()
     check_engineering()
     check_housekeeping()
+    check_packaging()
     check_input_method()
     check_floatlog_interact()
     check_blocked_flow()

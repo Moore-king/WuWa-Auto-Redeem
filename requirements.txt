@@ -1,9 +1,11 @@
 # 鸣潮自动兑换工具 (WuWa Auto Redeem) 运行依赖
 # Python 3.10+  (推荐 3.12 / 3.13)
+#
+# 说明：0.4.0 删除前台模式后，pyautogui（真实鼠标）与 mss（整屏截图）
+# 都已经完全没有代码引用了，属于死依赖 —— 留着只会让打包体积变大，
+# 还会连累 pyscreeze / pymsgbox / mouseinfo 这些杀软误报常客一起被打进去。
 opencv-python-headless>=4.9
 numpy>=1.26
-mss>=9.0
-pyautogui>=0.9.54
 pynput>=1.7
 PyYAML>=6.0
 pywin32>=305

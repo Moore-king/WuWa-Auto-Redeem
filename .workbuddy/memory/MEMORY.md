@@ -97,7 +97,8 @@ BetterGI AutoCode **未采用**（联网取码功能也没做，只支持手动�
    - `_locate()`（点击前定位）也必须多帧 —— 点错位置比多点一次危险。
 14. **app.log 必须带轮转**（v0.4.0）：`app/logutil.py` 的 `RotatingLog`，
    2MB / 保留 2 份。main.py **不要**改回 `open(..., "a")`。
-   `logs/result_*.png` 是结果截图（调试留证），不属于日志，暂不自动清理。
+   `logs/` 下的结果截图（`result_<码>.png` / `blocked.png` / `claimed.png` /
+   `mail_page.png`）**不属于日志**，走另一条清扫线（见第 17 条）。
 15. **未捕获异常必须落盘**（v0.6.0）：main.py `_install_excepthooks()` 装了
    `sys.excepthook` + `threading.excepthook`，堆栈带时间戳写 app.log。
    pythonw 没有控制台，删了这层钩子 = 崩溃静默（用户只看到"点了没反应"）。
@@ -106,6 +107,14 @@ BetterGI AutoCode **未采用**（联网取码功能也没做，只支持手动�
    chunked 流；内容没变不发（空闲零流量），15s 一个 ping 注释帧。
    ⚠️ 必须每轮 `select` + `MSG_PEEK` 检测对端关闭，否则空闲时线程会白占 1 小时。
    前端 `EventSource` + 3 秒看门狗兜底轮询；`appendLogs` 按 id 去重（重连会重发）。
+17. **结果截图只留最近 N 张**（v0.6.1）：`app/housekeeping.py` 的 `prune_shots()`，
+   默认 50（`storage.keep_result_shots`，0=不清理）。
+   - **按 mtime 排序**删最旧的 —— 兑换码是随机 12 位，按文件名排序毫无意义。
+   - 只扫 logs **第一层** `*.png`，`_` 开头的不动（`_preview.png` 之类）。
+   - 删除失败（文件被图片查看器占用）**必须静默跳过**，绝不能中断兑换。
+   - 调用点：`Redeemer._save_result_shot()` 存完顺手清一次（不要在任何循环里调用）。
+   - 新增截图落盘点时，记得走 `_save_result_shot()`，别自己 `screen.save()`，
+     否则那张图不受清理管辖。
 17. **检查更新 = GitHub Releases API**（v0.6.0）：`check_update()` 6s 超时、
    失败返回人话 message 不抛异常；界面按钮和托盘菜单共用这一份。
    仓库还没发 Release 时返回 ok=False 是**正常状态**，不要当成 bug。

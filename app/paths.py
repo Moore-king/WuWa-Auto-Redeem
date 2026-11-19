@@ -13,6 +13,7 @@
 """
 from __future__ import annotations
 
+import os
 import sys
 from pathlib import Path
 
@@ -67,6 +68,51 @@ def templates_dir() -> Path:
 def gui_dir() -> Path:
     """界面文件目录（只读）。"""
     return res_root() / "app" / "gui"
+
+
+def default_config_path() -> Path | None:
+    """`config.default.yaml` 的位置：先找 exe 同级（用户可改），再找包内。
+
+    打包后 `config.default.yaml` 被打进 exe 里（只读），exe 同级默认没有这个
+    文件；以前只认 `ROOT / "config.default.yaml"`，于是打包后永远读不到默认
+    配置里的中文注释，生成出来的 `config.yaml` 就是一堆没有说明的键值对。
+    现在两边都找，找不到返回 None（调用方退回代码内置的 DEFAULTS）。
+    """
+    for base in (app_root(), res_root()):
+        p = base / "config.default.yaml"
+        try:
+            if p.is_file():
+                return p
+        except OSError:
+            pass
+    return None
+
+
+def check_writable(root: Path | None = None) -> str:
+    """检查数据目录能不能写文件。能写返回空串，不能写返回原因。
+
+    为什么要查：把 exe 放在 `C:\\Program Files` 这类受保护目录时，
+    写 config.yaml / logs / data 全部会被 Windows 拒绝，而各处的异常都是
+    `except OSError: pass`，用户只会看到「设置保存不了 / 日志是空的」，
+    完全猜不到是目录权限问题。
+    """
+    d = root if root is not None else app_root()
+    probe = None
+    try:
+        d.mkdir(parents=True, exist_ok=True)
+        (d / "logs").mkdir(parents=True, exist_ok=True)
+        probe = d / f".write_probe_{os.getpid()}"
+        probe.write_bytes(b"ok")
+        return ""
+    except OSError as e:
+        return f"{d} 不可写（{e.__class__.__name__}: {e}）"
+    finally:
+        # 探测文件必须删掉，失败也无所谓（下次探测会覆盖同一个名字）
+        if probe is not None:
+            try:
+                probe.unlink()
+            except OSError:
+                pass
 
 
 ROOT = app_root()

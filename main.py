@@ -21,7 +21,7 @@ import webbrowser
 from ctypes import wintypes
 from pathlib import Path
 
-from app.paths import ROOT, app_root, is_frozen, res_root  # noqa: E402
+from app.paths import ROOT, app_root, check_writable, is_frozen, res_root  # noqa: E402
 
 ROOT = app_root()
 sys.path.insert(0, str(ROOT))
@@ -38,7 +38,7 @@ if sys.stdout is None:
 if sys.stderr is None:
     sys.stderr = _log_fp
 
-from app.config import config  # noqa: E402
+from app.config import DEFAULTS, config, ensure_config_file  # noqa: E402
 from app.server import check_update, serve  # noqa: E402
 from app.version import GITHUB_URL, VERSION_DISPLAY  # noqa: E402
 
@@ -161,6 +161,48 @@ def _ensure_admin() -> bool:
     return True
 
 
+# ---------------------------------------------------------------- 目录可写检测
+def _msgbox(text: str, title: str = "WuWa Auto Redeem") -> None:
+    """弹一个原生 Windows 消息框。
+
+    pythonw 没有控制台，出了「程序起不来」这种事只能靠弹窗告诉用户，
+    否则双击之后就是**什么都不发生**，完全没法自查。
+    """
+    try:
+        # 0x10 = 错误图标，0x40000 = 置顶（防止被其他窗口盖住）
+        ctypes.windll.user32.MessageBoxW(None, text, title, 0x10 | 0x40000)
+    except Exception:
+        print(f"{title}: {text}", flush=True)
+
+
+def _check_writable() -> bool:
+    """检查程序所在目录能不能写文件，不能写就弹窗说明原因并退出。
+
+    背景：把程序放到 `C:\\Program Files` 这类受保护目录时，config.yaml /
+    logs / data 全都写不进去。以前这些写入都是 `except OSError: pass`，
+    用户只看到「设置保存不了」「日志是空的」，根本猜不到是权限问题。
+    现在提前检测，一次说清楚怎么解决。
+    """
+    problem = check_writable()
+    if not problem:
+        if not getattr(_log_fp, "ok", True):
+            print(f"警告：日志文件写不进去（{LOG_PATH}），但不影响兑换", flush=True)
+        return True
+
+    text = (
+        "程序所在目录不能写文件，无法保存设置、日志和兑换记录。\n\n"
+        f"{problem}\n\n"
+        "解决办法（任选一个）：\n"
+        "1) 把整个程序文件夹移到桌面或 D 盘（推荐，例如 D:\\WuWa Auto Redeem），"
+        "再双击启动；\n"
+        "2) 右键程序 →「以管理员身份运行」。\n\n"
+        "请勿把程序放在 C:\\Program Files 这类受保护目录下运行。"
+    )
+    _msgbox(text)
+    print(text, flush=True)
+    return False
+
+
 # ---------------------------------------------------------------- 单实例
 def acquire_single_instance() -> bool:
     """成功获取锁返回 True；已有实例在运行返回 False。"""
@@ -181,47 +223,37 @@ def acquire_single_instance() -> bool:
 
 
 def _ensure_defaults():
-    """确保默认配置与数据文件存在。"""
-    defaults = ROOT / "config.default.yaml"
-    if not defaults.exists():
-        # 打包成 exe 时，默认配置在包内（只读），复制一份到 exe 同级供用户改
-        bundled = res_root() / "config.default.yaml"
-        if bundled.exists():
-            try:
-                defaults.write_bytes(bundled.read_bytes())
-            except Exception:
-                pass
-        else:
-            content = """# 鸣潮自动兑换工具配置
-redeem:
-  server: cn
-  delay_after_click: 0.45
-  delay_after_input: 0.35
-  per_code_timeout: 12
-  interval_between_codes: 5.0
-  daily_limit: 15
-  scroll_down_steps: 6
-  stop_on_failure: false
-  recognition_threshold: 0.82
-  confirm_frames: 2
-  auto_claim_mail: true
-window:
-  title_keyword: 鸣潮
-  foreground_when_running: false
-  stop_hotkey: f10
-ui:
-  theme: dark
-  port: 8759
-  open_browser: true
-  close_action: quit
-  floating_log: true
-"""
-            defaults.write_text(content, encoding="utf-8")
+    """确保默认配置与数据文件存在。
+
+    配置这块有两个坑，都在 0.6.2 修掉：
+
+    1. 打包后 `config.default.yaml` 在 exe 包内（只读），exe 同级没有，
+       旧代码只认 `ROOT / "config.default.yaml"` → 永远读不到 → 生成出来的
+       `config.yaml` 没有中文注释。现在走 `ensure_config_file()`，
+       它会自动找到包内那份并**按原文**抄成 config.yaml。
+    2. 以前只生成 `config.default.yaml`，`config.yaml` 要等用户改过一次设置才
+       出现 —— 打开文件夹找不到配置文件，很容易以为程序没装好。
+    """
+    # 一句话搞定：找到默认配置（包内或同级）→ 原样抄成 config.yaml（带注释）
+    if ensure_config_file():
+        print("已生成 config.yaml（含中文注释），可直接用记事本修改", flush=True)
+    elif not (ROOT / "config.yaml").exists():
+        # 连默认配置都没有（极少见）：用代码里内置的 DEFAULTS 兜底，保证能跑
+        try:
+            import yaml
+            (ROOT / "config.yaml").write_text(
+                yaml.safe_dump(DEFAULTS, allow_unicode=True, sort_keys=False),
+                encoding="utf-8")
+        except Exception:
+            pass
     for rel in ("data/codes.json", "data/used_codes.json"):
         p = ROOT / rel
-        p.parent.mkdir(parents=True, exist_ok=True)
-        if not p.exists():
-            p.write_text("[]", encoding="utf-8")
+        try:
+            p.parent.mkdir(parents=True, exist_ok=True)
+            if not p.exists():
+                p.write_text("[]", encoding="utf-8")
+        except OSError:
+            pass
     # 模板目录：打包成 exe 时，把内置模板释放到 exe 同级，
     # 这样用户可以直接替换成自己重新裁的图。
     tpl_dir = ROOT / "assets" / "templates"
@@ -447,6 +479,10 @@ def _print_banner(url: str):
 def main():
     # 先提权再抢单实例锁：否则提权实例会被锁挡住、提权失败
     if not _ensure_admin():
+        return
+
+    # 目录不可写就别往下走了：写不进配置和日志，跑起来也是一堆怪毛病
+    if not _check_writable():
         return
 
     # 单实例：已有程序在运行

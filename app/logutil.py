@@ -33,12 +33,20 @@ class RotatingLog:
         self.backups = max(1, int(backups))
         self._lock = threading.RLock()
         self._fp = None
+        # 日志文件能不能写：放在 Program Files 这类受保护目录时会 False。
+        # 不能写也**绝不能**让程序起不来 —— 主流程会检查这个标志并弹窗提示。
+        self.ok = False
         self._open()
 
     # ---------- 内部 ----------
     def _open(self) -> None:
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        self._fp = open(self.path, "a", encoding=self.encoding, buffering=1)
+        try:
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            self._fp = open(self.path, "a", encoding=self.encoding, buffering=1)
+            self.ok = True
+        except OSError:
+            self._fp = None
+            self.ok = False
 
     def _rotate(self) -> None:
         """app.log → .1，旧的 .1 → .2 …（最老的删掉），然后重开新文件。"""
@@ -70,6 +78,8 @@ class RotatingLog:
         if not s:
             return 0
         with self._lock:
+            if self._fp is None:
+                return len(s)
             try:
                 size = self._fp.tell()
                 incoming = len(s.encode(self.encoding, "replace"))
@@ -79,6 +89,8 @@ class RotatingLog:
             except Exception:
                 pass
             try:
+                if self._fp is None:
+                    return len(s)
                 return self._fp.write(s)
             except Exception:
                 # 写日志失败绝不能把主流程带崩
@@ -87,11 +99,14 @@ class RotatingLog:
     def flush(self) -> None:
         with self._lock:
             try:
-                self._fp.flush()
+                if self._fp is not None:
+                    self._fp.flush()
             except Exception:
                 pass
 
     def fileno(self) -> int:
+        if self._fp is None:
+            raise OSError("日志文件不可写（目录权限不足）")
         return self._fp.fileno()
 
     def isatty(self) -> bool:

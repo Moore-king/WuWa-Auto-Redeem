@@ -26,12 +26,15 @@
           SSE 实时推送替代 1 秒轮询、托盘菜单加「打开日志目录 / 检查更新」
     0.6.1 = 结果截图自动清理：logs/ 只留最近 50 张（可配，0=不限），
             避免一个码一张 0.7~1.2MB 的图攒到几百 MB
+    0.6.2 = 打包前修四个坑：移除死依赖（pyautogui/mss）、默认配置打进包内
+            且首次运行自动生成带注释的 config.yaml、exe 加 UAC 提权清单、
+            程序目录不可写时弹窗说清原因（新增 build_exe.spec / 打包exe.bat）
 等流程稳定、模板齐全、你自己用顺了，再提到 1.0 正式版。
 """
 from __future__ import annotations
 
 # 纯数字版本，给 exe 的 VERSIONINFO 用（不能带 "v"）
-VERSION = "0.6.1"
+VERSION = "0.6.2"
 # 带前缀的显示版本，给界面用
 VERSION_DISPLAY = f"v{VERSION}"
 # 软件全名

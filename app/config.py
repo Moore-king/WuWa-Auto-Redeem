@@ -9,8 +9,9 @@ from typing import Any, Dict
 
 import yaml
 
-from .paths import ROOT  # 打包成 exe 后也能定位到数据目录
+from .paths import ROOT, default_config_path  # 打包成 exe 后也能定位到数据目录
 CONFIG_PATH = ROOT / "config.yaml"
+# 兼容旧代码里的引用；真正定位请用 default_config_path()（会同时找包内那份）
 DEFAULT_CONFIG_PATH = ROOT / "config.default.yaml"
 
 
@@ -67,6 +68,35 @@ def _deep_merge(base: dict, override: dict) -> dict:
     return out
 
 
+def ensure_config_file(path: Path = CONFIG_PATH) -> bool:
+    """首次运行时把「默认配置」原样抄一份成 `config.yaml`。
+
+    为什么要抄而不是直接 `yaml.safe_dump(DEFAULTS)`：默认文件里全是中文注释，
+    `safe_dump` 会把注释全丢掉，用户拿到手就是一堆没有说明的键值对。
+    这里按**文本**复制，注释一并保留。返回 True 表示这次新建了文件。
+
+    打包成 exe 后，默认配置在包内（只读），exe 同级没有；
+    `default_config_path()` 会先把包内那份复制出来，这里再抄成 config.yaml。
+    """
+    try:
+        if path.exists():
+            return False
+    except OSError:
+        return False
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        src = default_config_path()
+        if src is not None:
+            path.write_text(src.read_text(encoding="utf-8"), encoding="utf-8")
+        else:
+            path.write_text(
+                yaml.safe_dump(DEFAULTS, allow_unicode=True, sort_keys=False),
+                encoding="utf-8")
+        return True
+    except Exception:
+        return False
+
+
 class Config:
     def __init__(self, path: Path = CONFIG_PATH):
         self.path = path
@@ -76,8 +106,8 @@ class Config:
 
     def load(self) -> None:
         disk: Dict[str, Any] = {}
-        src = self.path if self.path.exists() else DEFAULT_CONFIG_PATH
-        if src.exists():
+        src = self.path if self.path.exists() else default_config_path()
+        if src is not None and src.exists():
             try:
                 with open(src, "r", encoding="utf-8") as f:
                     disk = yaml.safe_load(f) or {}
