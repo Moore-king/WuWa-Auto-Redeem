@@ -322,6 +322,131 @@ def check_server_day() -> None:
             shutil.rmtree(tmp, ignore_errors=True)
 
 
+# ---------------------------------------------------------------- 4c. 识别与日志
+def check_vision_and_log() -> None:
+    """模板缓存 / 多帧确认 / app.log 轮转。
+
+    这三项都是"跑久了才出问题"的稳定性改动，用假画面 + 临时目录实测，
+    不依赖真实游戏窗口。
+    """
+    section("4c. 模板缓存 / 多帧确认 / 日志轮转")
+    import app.core as core
+    from app.logutil import RotatingLog
+
+    # ---------- 模板缓存 ----------
+    tmp = Path(tempfile.mkdtemp(prefix="tpl_"))
+    old_dir = core.TPL_DIR
+    try:
+        core.TPL_DIR = tmp
+        rng = np.random.default_rng(20261120)
+        tpl = rng.integers(0, 255, (20, 30, 3), np.uint8)
+        cv2.imwrite(str(tmp / "t.png"), tpl)
+        a = core.Vision.load_template("t")
+        b = core.Vision.load_template("t")
+        if a is not None and a is b:
+            ok("模板第二次读取命中内存缓存（识别循环不再每 0.3 秒读盘）")
+        else:
+            bad("模板缓存未生效（每次仍在读盘）")
+
+        cv2.imwrite(str(tmp / "t.png"), rng.integers(0, 255, (20, 30, 3), np.uint8))
+        os.utime(tmp / "t.png", (os.path.getmtime(tmp / "t.png") + 5,) * 2)
+        c = core.Vision.load_template("t")
+        if c is not None and c is not a:
+            ok("模板文件被改动（重新裁剪）后自动重新加载，不用重启")
+        else:
+            bad("模板改动后缓存没失效（会一直用旧模板）")
+
+        if core.Vision.load_template("__not_exist__") is None:
+            ok("缺模板时返回 None（不会抛异常）")
+        else:
+            bad("缺模板应返回 None")
+
+        # ---------- 多帧确认 ----------
+        class _Frames:
+            """按命中序列生成画面：命中就把模板贴到 (100,50)。"""
+            def __init__(self, hits):
+                self.hits = list(hits)
+                self.n = 0
+
+            def grab(self):
+                i = min(self.n, len(self.hits) - 1)
+                self.n += 1
+                img = rng.integers(0, 255, (300, 400, 3), np.uint8)
+                if self.hits[i]:
+                    img[50:70, 100:130] = core.Vision.load_template("t")
+                return img
+
+        v = core.Vision(_Frames([True, True, True]))
+        r = v.find_stable("t", frames=2)
+        if r.ok and "连续" in r.message:
+            ok("连续 2 帧命中才算确认（单帧不算数）")
+        else:
+            bad(f"多帧确认未生效：{r.message}")
+
+        v = core.Vision(_Frames([True, False, False]))
+        if not v.find_stable("t", frames=2).ok:
+            ok("命中后丢帧 → 判定为未稳定（挡掉淡入瞬间的误匹配）")
+        else:
+            bad("命中后丢帧仍被判为确认")
+
+        v = core.Vision(_Frames([True]))
+        if v.find_stable("t", frames=1).ok:
+            ok("frames=1 可关闭多帧确认（留退路）")
+        else:
+            bad("frames=1 关闭确认时不该失败")
+    finally:
+        core.TPL_DIR = old_dir
+        shutil.rmtree(tmp, ignore_errors=True)
+
+    # ---------- 配置 / 调用点 ----------
+    from app.config import config
+    try:
+        n = int(config.get("redeem.confirm_frames", 0))
+    except Exception:
+        n = 0
+    if n >= 2:
+        ok(f"配置里有 confirm_frames（当前 {n}）")
+    else:
+        bad("配置缺少 redeem.confirm_frames")
+
+    src = (ROOT / "app" / "core.py").read_text(encoding="utf-8")
+    if "self.vision.find_stable(name)" in src:
+        ok("点击前也用多帧确认定位（点错位置比多点一次危险）")
+    else:
+        bad("点击路径没有使用多帧确认")
+    if "def load_template" in src and "cv2.imread" in src:
+        ok("模板读取统一走 load_template（只有一处 imread）")
+    else:
+        bad("模板读取入口不对")
+
+    # ---------- 日志轮转 ----------
+    main_src = (ROOT / "main.py").read_text(encoding="utf-8")
+    if "RotatingLog" in main_src and 'open(ROOT / "logs" / "app.log"' not in main_src:
+        ok("main.py 用 RotatingLog 打开 app.log（不再纯追加）")
+    else:
+        bad("main.py 仍在直接 append 打开 app.log")
+
+    d = Path(tempfile.mkdtemp(prefix="log_"))
+    try:
+        lg = RotatingLog(d / "app.log", max_bytes=2000, backups=2)
+        for _ in range(200):
+            lg.write("x" * 80 + "\n")
+        lg.flush()
+        lg.close()
+        names = sorted(p.name for p in d.iterdir())
+        if names == ["app.log", "app.log.1", "app.log.2"]:
+            ok(f"日志轮转：{names}（保留 2 份历史）")
+        else:
+            bad(f"日志轮转文件名不对：{names}")
+        over = [p.name for p in d.iterdir() if p.stat().st_size > 2000]
+        if not over:
+            ok("每份日志都不超过体积上限")
+        else:
+            bad(f"这些日志超过上限：{over}")
+    finally:
+        shutil.rmtree(d, ignore_errors=True)
+
+
 # ---------------------------------------------------------------- 5. 语法
 def check_syntax() -> None:
     section("5. Python 语法与导入")
@@ -439,6 +564,7 @@ def main() -> int:
     check_button_match()
     check_daily()
     check_server_day()
+    check_vision_and_log()
     check_input_method()
     check_floatlog_interact()
     check_blocked_flow()

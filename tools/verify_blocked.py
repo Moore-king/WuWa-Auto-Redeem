@@ -137,7 +137,12 @@ class _FakeVision:
         hit = name in self.present
         return _Res(hit, f"{name} {'命中' if hit else '未命中'}", (100, 100) if hit else None)
 
-    def wait_template(self, name, timeout=8.0, threshold=None, interval=0.3):
+    def find_stable(self, name, threshold=None, frames=None):
+        # 测试替身只管"命中/不命中"，多帧确认走一次即可（不重复消费序列）
+        return self.find_template(name, threshold)
+
+    def wait_template(self, name, timeout=8.0, threshold=None, interval=0.3,
+                      confirm=None):
         return self.find_template(name, threshold)
 
 
@@ -159,7 +164,12 @@ class _SequenceVision:
         return _Res(hit, f"{name} {'命中' if hit else '未命中'}",
                     (100, 100) if hit else None)
 
-    def wait_template(self, name, timeout=8.0, threshold=None, interval=0.3):
+    def find_stable(self, name, threshold=None, frames=None):
+        # 同上：一次调用 = 一次"命中判定"，避免序列被多帧确认提前消耗
+        return self.find_template(name, threshold)
+
+    def wait_template(self, name, timeout=8.0, threshold=None, interval=0.3,
+                      confirm=None):
         return self.find_template(name, threshold)
 
 
@@ -282,9 +292,8 @@ def check_run_pauses() -> None:
         r.vision.present = {"result_too_frequent"}
         r.open_redeem_panel = lambda: True
         r.claim_rewards = lambda: None
-        # 后台模式初始化：直接放行（跳过真实窗口查找/提权）
+        # 0.4.0 起只有真后台一种模式：直接放行初始化（跳过真实窗口查找/提权）
         r._setup_background = lambda: True
-        r.activate_window = lambda: True
         r._check_window_health = lambda: True
         blocked_cb = {"n": -1}
         r.on_blocked_reached = lambda n: blocked_cb.__setitem__("n", n)
@@ -646,48 +655,60 @@ def check_mail_claim() -> None:
             check(e_a < 0.82, f"「暂无邮件」在有邮件的页不误命中（{e_a:.3f}）")
 
 
-# ---------------------------------------------------------------- 4e. 前后台模式
+# ---------------------------------------------------------------- 4e. 运行模式
 def check_foreground_background() -> None:
-    """前台 / 后台两种模式的差异与一致性自查。
+    """运行模式自查（0.4.0 起**只有真后台一种模式**）。
 
-    两种模式**用的是同一套流程代码**（都走 PostMessage 消息投递、
-    都用剪贴板+粘贴图标填码），差别只在三处：
-      1) 窗口激活：前台用 set_foreground 真的切到前台；后台只投递 WM_ACTIVATE；
-      2) 截图：两者都按【游戏窗口】截（PrintWindow），坐标都是客户区相对坐标；
-      3) 窗口健康检查：后台每次操作前检查窗口是否最小化，前台不检查。
+    历史：0.3.x 之前有「前台/后台」两种模式，但实测用的是同一套流程代码
+    （都走 PrintWindow 截图 + PostMessage 消息投递、都用剪贴板+粘贴图标填码），
+    前台只是启动时把游戏切到前台、从不移动真实鼠标——0.4.0 起前台模式
+    已**彻底删除**，只保留真后台一条路。要"看着跑"请用观察开关
+    （window.foreground_when_running，只切窗口焦点，不影响流程）。
 
     ⚠️ 2026-11-19 修掉的 bug：前台模式下**找不到游戏窗口时只打个 WARN 就继续**，
        此时 screen.window_hwnd 是 None → 截图退化成整屏截图，
        而点击坐标按客户区算 → 坐标系不一致，会在桌面上乱点。
-       现在改成和后台一样：直接终止任务。
+       现在统一为：找不到窗口直接终止，且 Input 没有任何真实鼠标退路。
     """
-    section("4e. 前台 / 后台模式一致性")
+    section("4e. 运行模式（0.4.0 起仅真后台）")
     root = Path(__file__).resolve().parent.parent
     src = (root / "app" / "core.py").read_text(encoding="utf-8")
 
-    # 1) 前台找不到窗口 → 必须终止，不能继续
-    check("未找到鸣潮游戏窗口，任务终止" in src,
-          "前台模式找不到游戏窗口时**终止任务**（不再继续乱点）")
+    # 1) 找不到窗口 → 必须终止，不能继续
+    check("游戏窗口，任务终止" in src,
+          "找不到游戏窗口时**终止任务**（不再继续乱点）")
     check("窗口未激活，仍将尝试继续" not in src,
           "旧的「仍将尝试继续」已移除")
 
-    # 2) 两种模式都用 PostMessage（不占真实鼠标键盘）
-    check("winctrl.post_click(self.hwnd" in src,
-          "点击一律走 PostMessage 消息投递（两种模式都一样，不碰真实鼠标）")
-    check("winctrl.post_key(self.hwnd" in src,
+    # 2) 前台模式已彻底删除（函数与配置键都不复存在）
+    check("def activate_window" not in src,
+          "前台模式入口 activate_window() 已删除")
+    check("activate_before_start" not in src,
+          "window.activate_before_start 配置键已删除")
+    check("background_mode" not in src,
+          "window.background_mode 配置键已删除（只有一种模式，无需开关）")
+
+    # 3) 点击/按键一律走 PostMessage（不占真实鼠标键盘），且没有 pyautogui 退路
+    check("winctrl.post_click(self._require_hwnd()" in src,
+          "点击一律走 PostMessage 消息投递（不碰真实鼠标）")
+    check("winctrl.post_key(self._require_hwnd()" in src,
           "按键一律走 PostMessage 消息投递")
+    check("import pyautogui" not in src,
+          "core.py 不再 import pyautogui（真实鼠标退路已彻底堵死）")
+    check("def _require_hwnd" in src,
+          "Input 在窗口未初始化时会直接抛错，绝不退回真实鼠标操作")
 
-    # 3) 两种模式都按游戏窗口截图（坐标系统一致）
+    # 4) 截图一律按游戏窗口截（坐标系统一致），窗口未初始化时拒绝截图
     check("self.screen.window_hwnd = win.hwnd" in src,
-          "两种模式都把截图目标设为游戏窗口（客户区坐标，和点击坐标一致）")
+          "截图目标固定为游戏窗口（客户区坐标，和点击坐标一致）")
+    check("拒绝整屏截图" in src,
+          "窗口未初始化时拒绝整屏截图（避免坐标系错乱）")
 
-    # 4) 后台模式特有的窗口健康检查
+    # 5) 窗口健康检查（每次操作前检查最小化，等还原再继续）
     check("def _check_window_health" in src,
-          "后台模式有窗口健康检查（窗口最小化时暂停等待还原）")
-    check("if self.input.background:" in src,
-          "健康检查只在后台模式启用")
+          "有窗口健康检查（窗口最小化时暂停等待还原）")
 
-    # 5) 权限不足 → 转成人话，不打堆栈
+    # 6) 权限不足 → 转成人话，不打堆栈
     wsrc = (root / "app" / "winctrl.py").read_text(encoding="utf-8")
     check("def _permission_error" in wsrc,
           "winctrl 有权限错误转换函数")
@@ -696,11 +717,18 @@ def check_foreground_background() -> None:
     check("except PermissionError as e:" in src,
           "core 单独捕获权限错误（只显示提示，不打堆栈）")
 
-    # 6) 滚动失败不能被静默吞掉
+    # 7) 滚动失败不能被静默吞掉
     check("except Exception:\n        pass" not in wsrc.split("def post_scroll")[1].split("def set_foreground")[0],
           "post_scroll 不再静默吞异常（以前滚不动会报不相干的错）")
 
-    # 7) 两种模式都能跑完整流程（同一套 redeem_one）
+    # 8) 观察开关：只切窗口焦点，流程不变
+    check("foreground_when_running" in src,
+          "有观察开关（window.foreground_when_running，看着跑用）")
+    cfgsrc = (root / "app" / "config.py").read_text(encoding="utf-8")
+    check('"foreground_when_running": False' in cfgsrc,
+          "观察开关默认关闭（不打扰前台）")
+
+    # 9) 流程代码不分叉（同一套 redeem_one）
     check("def redeem_one" in src and "def _fill_code" in src,
           "兑换流程是同一套代码（不按模式分叉）")
 

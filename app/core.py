@@ -55,24 +55,14 @@ class StepResult:
 class Screen:
     def __init__(self):
         self._lock = threading.RLock()
-        self._mss = None
-        self.window_hwnd: Optional[int] = None  # 后台模式：窗口句柄；None=全屏截图
-        self.offset: Tuple[int, int] = (0, 0)   # 窗口截图相对屏幕左上角的偏移
-        try:
-            import mss
-            self._mss = mss.mss()
-        except Exception:
-            self._mss = None
-
-    def size(self) -> Tuple[int, int]:
-        try:
-            import pyautogui
-            return pyautogui.size()
-        except Exception:
-            return (1920, 1080)
+        self.window_hwnd: Optional[int] = None  # 游戏窗口句柄；None=未初始化（拒绝截图）
 
     def grab(self) -> np.ndarray:
-        """返回 BGR 截图。后台模式用 PrintWindow 截窗口，否则全屏。"""
+        """返回 BGR 截图。真后台模式用 PrintWindow 截游戏窗口。
+
+        window_hwnd 为 None（窗口没找到/未初始化）时抛错，让上层停止——
+        绝不退回整屏截图（坐标系会和点击对不上，会在桌面上乱点）。
+        """
         with self._lock:
             if self.window_hwnd is not None:
                 from . import winctrl
@@ -81,19 +71,7 @@ class Screen:
                     return img
                 # 窗口截图失败：抛错让上层停止，不回退到桌面截图（参考三月七）
                 raise RuntimeError("窗口截图失败（窗口可能最小化或 GPU 画面无法捕获）")
-            if self._mss is not None:
-                mon = self._mss.monitors[0]
-                raw = self._mss.grab(mon)
-                arr = np.frombuffer(raw.rgb, dtype=np.uint8)
-                arr = arr.reshape(mon["height"], mon["width"], 3)
-                return arr[:, :, ::-1].copy()  # RGB -> BGR
-            try:
-                import pyautogui
-                from PIL import Image
-                im = pyautogui.screenshot()
-                return np.array(im)[:, :, ::-1].copy()
-            except Exception as e:
-                raise RuntimeError(f"截图失败: {e}")
+            raise RuntimeError("游戏窗口未初始化，拒绝整屏截图（坐标系会错乱）")
 
     def save(self, path: Path) -> bool:
         try:
@@ -106,17 +84,59 @@ class Screen:
 
 # ---------------------------------------------------------------- 图像识别
 class Vision:
+    """模板匹配识别。
+
+    两处性能/稳定性设计：
+      1) **模板内存缓存**：识别等待循环每 0.3 秒匹配一次，以前每次都
+         `cv2.imread` 读盘。现在按 (路径, mtime) 缓存，模板不变就只读一次；
+         重新裁剪模板导致 mtime 变化时自动重新加载，不用重启程序。
+      2) **多帧确认**：弹窗淡入、按钮呼吸动画的中间帧偶尔会"恰好"匹配上
+         （单帧误判）。命中后立刻再连拍 N-1 帧，全都命中才算真的出现了。
+         补帧之间只隔 60ms 且不占用等待间隔，正常情况只多几十毫秒。
+    """
+
+    _tpl_cache: Dict[str, Tuple[float, np.ndarray]] = {}
+    _tpl_lock = threading.RLock()
+
     def __init__(self, screen: Screen):
         self.screen = screen
 
-    def find_template(self, name: str, threshold: float | None = None) -> StepResult:
-        """在屏幕上找名为 <name>.png 的模板，返回中心坐标。"""
+    # ---------- 模板缓存 ----------
+    @classmethod
+    def load_template(cls, name: str) -> Optional[np.ndarray]:
+        """读取模板图像（带缓存）。文件不存在/读不了返回 None。"""
         import cv2
-        tpl_path = TPL_DIR / f"{name}.png"
-        if not tpl_path.exists():
-            return StepResult(False, f"缺少模板: {name}.png")
-        tpl = cv2.imread(str(tpl_path), cv2.IMREAD_COLOR)
+        path = TPL_DIR / f"{name}.png"
+        try:
+            mtime = path.stat().st_mtime
+        except OSError:
+            return None
+        key = str(path)
+        with cls._tpl_lock:
+            hit = cls._tpl_cache.get(key)
+            if hit is not None and hit[0] == mtime:
+                return hit[1]
+        tpl = cv2.imread(key, cv2.IMREAD_COLOR)
         if tpl is None:
+            return None
+        with cls._tpl_lock:
+            cls._tpl_cache[key] = (mtime, tpl)
+        return tpl
+
+    @classmethod
+    def clear_cache(cls) -> None:
+        """清空模板缓存（模板引导页重新裁剪后可调用，非必需——mtime 已能自愈）。"""
+        with cls._tpl_lock:
+            cls._tpl_cache.clear()
+
+    # ---------- 匹配 ----------
+    def find_template(self, name: str, threshold: float | None = None) -> StepResult:
+        """在屏幕上找名为 <name>.png 的模板（单帧），返回中心坐标。"""
+        import cv2
+        tpl = self.load_template(name)
+        if tpl is None:
+            if not (TPL_DIR / f"{name}.png").exists():
+                return StepResult(False, f"缺少模板: {name}.png")
             return StepResult(False, f"模板无法读取: {name}.png")
         if threshold is None:
             threshold = float(config.get("redeem.recognition_threshold", 0.82))
@@ -133,13 +153,40 @@ class Vision:
         except Exception as e:
             return StepResult(False, f"匹配异常 {name}: {e}")
 
+    @staticmethod
+    def _confirm_frames() -> int:
+        try:
+            n = int(config.get("redeem.confirm_frames", 2) or 1)
+        except Exception:
+            n = 2
+        return max(1, n)
+
+    def find_stable(self, name: str, threshold: float | None = None,
+                    frames: int | None = None) -> StepResult:
+        """连续 frames 帧都匹配上才算数（默认取配置 confirm_frames）。"""
+        if frames is None:
+            frames = self._confirm_frames()
+        last = self.find_template(name, threshold)
+        if not last.ok or frames <= 1:
+            return last
+        for _ in range(frames - 1):
+            time.sleep(0.06)          # 让画面刷新一帧（PrintWindow 是即时抓取）
+            again = self.find_template(name, threshold)
+            if not again.ok:
+                # 中间帧丢了 → 判定为"还没稳定"，交给上层继续等/重试
+                return StepResult(False, f"{name} 命中不连续（{again.message}）")
+            last = again
+        return StepResult(True, f"{last.message}（连续 {frames} 帧稳定）", last.pos)
+
     def wait_template(self, name: str, timeout: float = 8.0,
                       threshold: float | None = None,
-                      interval: float = 0.3) -> StepResult:
+                      interval: float = 0.3,
+                      confirm: int | None = None) -> StepResult:
+        """等待模板出现；要求连续 confirm 帧命中，防弹窗淡入瞬间的误判。"""
         deadline = time.time() + timeout
         last = StepResult(False, f"等待 {name} 超时")
         while time.time() < deadline:
-            last = self.find_template(name, threshold)
+            last = self.find_stable(name, threshold, confirm)
             if last.ok:
                 return last
             time.sleep(interval)
@@ -148,49 +195,36 @@ class Vision:
 
 # ---------------------------------------------------------------- 键鼠模拟
 class Input:
+    """真后台输入器：只把窗口消息投递给游戏（WWA 方案），绝不碰真实鼠标键盘。
+
+    0.4.0 起「前台模式」已彻底删除——此前的前台模式与后台模式用的是同一套
+    截图（PrintWindow）+ 点击（PostMessage）代码，唯一区别是启动时把游戏
+    切到前台；而 hwnd 为 None 时还会退回 pyautogui 真实鼠标点击（危险）。
+    现在流程**必须**先拿到游戏窗口句柄（_setup_background），否则直接终止，
+    本类没有任何真实鼠标的退路。
+    """
+
     def __init__(self):
-        self._fail = "none"
-        self.background = False
-        self.post_mode = False      # True=用 PostMessage 真后台输入（WWA 方案）
-        self.hwnd = None            # 目标窗口句柄
+        self.hwnd = None            # 目标窗口句柄（未初始化时调用会抛错）
         self.client_size = None     # 客户区尺寸 (w,h)，用于相对坐标换算
 
-    def _pyautogui(self):
-        import pyautogui
-        pyautogui.FAILSAFE = True
-        pyautogui.PAUSE = 0.05
-        return pyautogui
-
-    def _convert(self, x: int, y: int) -> Tuple[int, int]:
-        return (x, y)
+    def _require_hwnd(self) -> int:
+        if self.hwnd is None:
+            raise RuntimeError(
+                "游戏窗口未初始化（找不到窗口时任务必须终止，"
+                "本工具不会退回真实鼠标操作）")
+        return self.hwnd
 
     def click(self, x: int, y: int) -> None:
-        # 有游戏窗口句柄时一律用消息投递点击：
         # 实测该游戏认 PostMessage 点击（齿轮/其他设置/兑换入口都验证通过），
         # 而且完全不占用真实鼠标，不会出现"角色莫名乱动"。
-        if self.hwnd is not None:
-            from . import winctrl
-            winctrl.post_click(self.hwnd, int(x), int(y))
-            return
-        sx, sy = self._convert(x, y)
-        pg = self._pyautogui()
-        pg.moveTo(int(sx), int(sy), duration=0.12)
-        pg.click(int(sx), int(sy))
+        from . import winctrl
+        winctrl.post_click(self._require_hwnd(), int(x), int(y))
 
     def click_relative(self, rx: float, ry: float) -> None:
-        """基于 1920x1080 的相对坐标点击（降级方案）。"""
-        w, h = self.client_size if self.client_size else self.screen_size()
+        """基于 1920x1080 的相对坐标点击。"""
+        w, h = self.client_size or (1920, 1080)
         self.click(int(rx / RECISION_BASE[0] * w), int(ry / RECISION_BASE[1] * h))
-
-    @staticmethod
-    def screen_size() -> Tuple[int, int]:
-        if self.post_mode and self.client_size:
-            return self.client_size
-        try:
-            pg = self._pyautogui()
-            return int(pg.size().width), int(pg.size().height)
-        except Exception:
-            return (1920, 1080)
 
     def set_clipboard(self, text: str) -> bool:
         """把文本写进系统剪贴板。
@@ -202,32 +236,20 @@ class Input:
         return winctrl.set_clipboard_text(text)
 
     def hotkey(self, *keys: str) -> None:
-        if self.hwnd is not None:
-            from . import winctrl
-            winctrl.post_hotkey(self.hwnd, *keys)
-            return
-        self._pyautogui().hotkey(*keys)
+        from . import winctrl
+        winctrl.post_hotkey(self._require_hwnd(), *keys)
 
     def press(self, key: str) -> None:
-        if self.hwnd is not None:
-            from . import winctrl
-            winctrl.post_key(self.hwnd, key)
-            return
-        self._pyautogui().press(key)
+        from . import winctrl
+        winctrl.post_key(self._require_hwnd(), key)
 
     def scroll(self, amount: int, x: int | None = None, y: int | None = None) -> None:
-        """滚动。amount<0 向下，>0 向上。有窗口句柄时用消息投递，不动真实滚轮。"""
+        """滚动。amount<0 向下，>0 向上。一律消息投递，不动真实滚轮。"""
         from . import winctrl
-        if self.hwnd is not None:
-            cw, ch = self.client_size or (1920, 1080)
-            cx = x if x is not None else int(cw * 0.5)
-            cy = y if y is not None else int(ch * 0.55)
-            winctrl.post_scroll(self.hwnd, cx, cy, amount)
-            return
-        pg = self._pyautogui()
-        if x is not None and y is not None:
-            pg.moveTo(int(x), int(y), duration=0.05)
-        pg.scroll(amount)
+        cw, ch = self.client_size or (1920, 1080)
+        cx = x if x is not None else int(cw * 0.5)
+        cy = y if y is not None else int(ch * 0.55)
+        winctrl.post_scroll(self._require_hwnd(), cx, cy, amount)
 
 
 # ---------------------------------------------------------------- 流程编排
@@ -295,44 +317,55 @@ class Redeemer:
     def _sleep(self, key: str) -> None:
         time.sleep(float(config.get(f"redeem.{key}", 0.4)))
 
-    # ---------- 后台模式 ----------
+    # ---------- 后台模式（0.4.0 起唯一运行模式） ----------
     def _setup_background(self) -> bool:
-        """初始化后台模式：统一使用 PostMessage 真后台输入（WWA 方案）。"""
+        """初始化真后台模式：PrintWindow 截图 + PostMessage 消息投递（WWA 方案）。
+
+        0.4.0 起「前台模式」已彻底删除——实测前台/后台用的是同一套
+        截图与点击代码，前台只是启动时多切一次窗口，从未移动过真实鼠标。
+        找不到游戏窗口必须终止（绝不退回真实鼠标/整屏截图）。
+        """
         from . import winctrl
         if not winctrl.HAS_WIN32:
-            self.log("后台模式需要 pywin32 支持（当前不可用），将使用前台模式", LogLevel.WARN)
+            self.log("需要 pywin32 支持才能后台操作游戏窗口，任务终止", LogLevel.ERROR)
             return False
         kw = str(config.get("window.title_keyword", "鸣潮"))
         win = winctrl.find_window(kw)
         if win is None:
-            self.log(f"后台模式未找到标题含「{kw}」的窗口，请使用前台模式或检查窗口标题", LogLevel.ERROR)
+            self.log(f"未找到标题含「{kw}」的游戏窗口，任务终止（不会在桌面上乱点）", LogLevel.ERROR)
+            self.log("请确认游戏已启动、窗口标题里含关键字；也可在「设置」里改窗口标题关键字",
+                     LogLevel.WARN)
             return False
         if winctrl.is_minimized(win.hwnd):
-            self.log("游戏窗口处于最小化状态，后台模式无法截图。请先还原窗口", LogLevel.ERROR)
+            self.log("游戏窗口处于最小化状态，无法截图。请先还原窗口", LogLevel.ERROR)
             return False
         self._window = win
         self.screen.window_hwnd = win.hwnd
-        self.input.background = True
+        self.input.hwnd = win.hwnd
         self.input.client_size = win.size
         # 真后台：消息投递，完全不碰真实鼠标键盘，前台可开浏览器/全屏
-        self.input.post_mode = True
-        self.input.hwnd = win.hwnd
         winctrl.post_activate(win.hwnd)
         self.log(f"真后台模式已启用（消息投递）：{win.title}", LogLevel.OK)
         self.log("完全不占用你的鼠标键盘，前台可正常上网/看视频/全屏", LogLevel.OK)
+        # 观察开关：只是把游戏窗口切到前台方便看，流程本身不变
+        if bool(config.get("window.foreground_when_running", False)):
+            if winctrl.set_foreground(win.hwnd):
+                self.log("观察模式：已把鸣潮窗口切到前台（流程仍是真后台，不受影响）",
+                         LogLevel.INFO)
+            else:
+                self.log("观察模式：把鸣潮窗口切到前台失败（不影响后台流程，可手动切过去看）",
+                         LogLevel.WARN)
         return True
 
     def _reset_mode(self) -> None:
-        """还原为前台模式状态。"""
+        """任务结束：还原为空闲状态（清掉窗口句柄等）。"""
         self.screen.window_hwnd = None
-        self.input.background = False
-        self.input.post_mode = False
         self.input.hwnd = None
         self.input.client_size = None
         self._window = None
 
     def _check_window_health(self) -> bool:
-        """后台模式下每次操作前检查窗口是否可用。"""
+        """每次操作前检查窗口是否可用（最小化时暂停等待还原）。"""
         from . import winctrl
         w = self._window
         if w is None:
@@ -356,12 +389,10 @@ class Redeemer:
         return self._tap(name)
 
     def _tap_safe(self, name: str) -> bool:
-        """统一点击入口：后台模式做窗口健康检测；前台模式直接点。"""
-        if self.input.background:
-            if not self._check_window_health():
-                return False
-            return self._tap_posted(name)
-        return self._tap(name)
+        """统一点击入口：先做窗口健康检测，再消息投递点击。"""
+        if not self._check_window_health():
+            return False
+        return self._tap_posted(name)
 
     # ---------- 定位并点击 ----------
     def _locate(self, name: str) -> Optional[Tuple[str, Tuple[float, float]]]:
@@ -374,7 +405,8 @@ class Redeemer:
           早期版本这里会盲点，结果坐标砸在游戏世界里，角色莫名乱动乱按。
           现在交给上层做"等待/重试/中止"，避免在游戏里乱操作。
         """
-        r = self.vision.find_template(name)
+        # 用多帧确认定位：点错位置比多点一次危险得多（会砸在游戏世界里）
+        r = self.vision.find_stable(name)
         if r.ok and r.pos:
             self.log(r.message, LogLevel.INFO)
             return ("tpl", r.pos)
@@ -401,31 +433,8 @@ class Redeemer:
         return True
 
     # ---------- 主流程 ----------
-    def activate_window(self) -> bool:
-        """前台模式：把游戏窗口切到前台，并记住句柄（点击仍走消息投递）。
-
-        注意：前台模式也用 PostMessage 点击——实测该游戏认消息点击，
-        这样既不会挪动你的鼠标，也不会因为坐标偏差让角色在世界里乱动。
-        """
-        if not config.get("window.activate_before_start", True):
-            return True
-        from . import winctrl
-        kw = str(config.get("window.title_keyword", "鸣潮"))
-        win = winctrl.find_window(kw)
-        if win is None:
-            self.log(f"未找到标题含「{kw}」的窗口，请确保游戏已打开", LogLevel.WARN)
-            return False
-        self.input.hwnd = win.hwnd
-        self.input.client_size = win.size
-        # 前台模式同样按【游戏窗口】截图：这样模板坐标就是客户区坐标，
-        # 和 PostMessage 点击坐标一致（前台截整个屏幕会算出屏幕坐标，点偏）。
-        self.screen.window_hwnd = win.hwnd
-        if winctrl.set_foreground(win.hwnd):
-            self.log(f"已将游戏窗口切到前台: {win.title}", LogLevel.OK)
-            return True
-        self.log("激活窗口未确认成功，仍会用消息投递继续（前台模式建议手动点一下游戏窗口）",
-                 LogLevel.WARN)
-        return False
+    # （0.4.0 起「前台模式」已彻底删除：窗口激活入口及其对应配置键
+    #   一并移除，运行只有真后台一条路。）
 
     # ---------- 阶段1：进入兑换弹窗 ----------
     def _wait_for(self, name: str, timeout: float) -> bool:
@@ -483,7 +492,7 @@ class Redeemer:
         PostMessage、双击、四角偏移都试过），但 ESC 一次就能打开终端页，
         所以入口统一改成 ESC。
         """
-        if self.vision.find_template("settings_gear").ok:
+        if self.vision.find_stable("settings_gear").ok:
             self.log("已在终端页", LogLevel.OK)
             return True
         for i in range(3):
@@ -507,20 +516,15 @@ class Redeemer:
         if steps <= 0:
             return
         self.log(f"向下滚动 {steps} 格，寻找底部「兑换码」入口…", LogLevel.INFO)
-        if self.input.hwnd is not None:
-            cw, ch = self.input.client_size or (1920, 1080)
-            self.input.scroll(-steps, int(cw * 0.5), int(ch * 0.55))
-        else:
-            import pyautogui
-            sz = pyautogui.size()
-            self.input.scroll(-steps, int(sz.width / 2), int(sz.height / 2))
+        cw, ch = self.input.client_size or (1920, 1080)
+        self.input.scroll(-steps, int(cw * 0.5), int(ch * 0.55))
         time.sleep(0.8)
 
     def open_redeem_panel(self) -> bool:
         """从游戏主界面进入兑换码输入弹窗（ESC→终端→设置→其他设置→滚动→兑换）。"""
         self.log("进入兑换界面：ESC 终端 → 设置 → 其他设置 → 兑换码", LogLevel.INFO)
-        # 已在兑换弹窗则跳过（有 input_box 模板且能匹配到）
-        if (TPL_DIR / "input_box.png").exists() and self.vision.find_template("input_box").ok:
+        # 已在兑换弹窗则跳过（有 input_box 模板且连续多帧都匹配到）
+        if (TPL_DIR / "input_box.png").exists() and self.vision.find_stable("input_box").ok:
             self.log("检测到已在兑换码弹窗，跳过进入步骤", LogLevel.OK)
             return True
         # 1) 进终端页
@@ -568,7 +572,7 @@ class Redeemer:
         """
         if not (TPL_DIR / "cancel_button.png").exists():
             return False
-        return self.vision.find_template("cancel_button").ok
+        return self.vision.find_stable("cancel_button").ok
 
     def _field_is_empty(self) -> Optional[bool]:
         """输入框是不是还是空的。
@@ -579,7 +583,7 @@ class Redeemer:
         """
         if not (TPL_DIR / "input_box.png").exists():
             return None
-        return self.vision.find_template("input_box").ok
+        return self.vision.find_stable("input_box").ok
 
     def _click_paste_icon(self) -> bool:
         """点输入框右端的「粘贴」小图标。
@@ -590,7 +594,7 @@ class Redeemer:
         模板优先；模板匹配不上时才用固定坐标兜底 —— 前提是弹窗确实开着，
         这样点到的只会是弹窗内部，不会误伤游戏世界。
         """
-        r = self.vision.find_template("paste_button")
+        r = self.vision.find_stable("paste_button")
         if r.ok and r.pos:
             self.log(r.message, LogLevel.INFO)
             self.input.click(int(r.pos[0]), int(r.pos[1]))
@@ -720,7 +724,8 @@ class Redeemer:
         if not (TPL_DIR / f"{self.BLOCKED_TEMPLATE}.png").exists():
             return False
         try:
-            r = self.vision.find_template(self.BLOCKED_TEMPLATE)
+            # 红条淡入的中间帧可能"像"模板，必须连续多帧都命中才算撞墙
+            r = self.vision.find_stable(self.BLOCKED_TEMPLATE)
         except Exception:
             return False
         if not r.ok:
@@ -798,6 +803,9 @@ class Redeemer:
                 return "blocked"
             for tpl, outcome, label, lvl, kind in available:
                 r = self.vision.find_template(tpl)
+                if r.ok:
+                    # 单帧只是候选，补帧确认后再认定为结果（防色块/动画误判）
+                    r = self.vision.find_stable(tpl)
                 if r.ok:
                     self.log(f"{label}: {code}", lvl)
                     self._save_result_shot(f"result_{code}")
@@ -922,7 +930,7 @@ class Redeemer:
                 self.log("已点击「全部领取」，奖励已收进背包", LogLevel.OK)
                 self._save_result_shot("claimed")
                 return True
-            if has_empty_tpl and self.vision.find_template("mail_empty").ok:
+            if has_empty_tpl and self.vision.find_stable("mail_empty").ok:
                 # 刚打开邮件页那一瞬可能还没刷新完，给一次缓冲再复查
                 self.log("邮箱里没有待领取的奖励，稍后再确认一次…", LogLevel.INFO)
                 end = time.time() + settle
@@ -951,7 +959,6 @@ class Redeemer:
         self.state = State.RUNNING
         self._stop.clear()
         self.stats = {"success": 0, "failed": 0, "skipped": 0}
-        background = bool(config.get("window.background_mode", False))
         self.log("===== 开始兑换任务 =====", LogLevel.INFO)
         # 兑换码要借系统剪贴板传给游戏，先把用户原来的剪贴板存一份，任务结束还回去
         try:
@@ -967,22 +974,12 @@ class Redeemer:
             if self._hotkey.start():
                 self.log("全局热键已启用：按 F10 可随时停止任务", LogLevel.INFO)
 
-            if background:
-                if not self._setup_background():
-                    self.log("后台模式初始化失败，任务终止", LogLevel.ERROR)
-                    return self.stats
-            else:
-                if not self.activate_window():
-                    # ⚠️ 找不到游戏窗口时**必须终止**，不能继续（2026-11-19 修正）：
-                    # 此时 screen.window_hwnd 是 None → 截图会退化成【整屏截图】，
-                    # 而点击坐标是按【客户区】算的，两者坐标系不一致 →
-                    # 点下去的位置全是错的，会在桌面/别的窗口上乱点。
-                    # 后台模式本来就是这个行为（直接终止），前台也该一致。
-                    self.log("未找到鸣潮游戏窗口，任务终止（不会在桌面上乱点）",
-                             LogLevel.ERROR)
-                    self.log("请确认游戏已启动、窗口标题里含「鸣潮」；"
-                             "也可在「设置」里改窗口标题关键字", LogLevel.WARN)
-                    return self.stats
+            # 0.4.0 起只有真后台一条路：截图按游戏窗口（PrintWindow），
+            # 点击/按键/滚动全部 PostMessage 投递，绝不碰真实鼠标键盘。
+            # 找不到窗口必须终止——绝不退回整屏截图/真实鼠标。
+            if not self._setup_background():
+                self.log("后台模式初始化失败，任务终止", LogLevel.ERROR)
+                return self.stats
 
             if not self.open_redeem_panel():
                 self.log("进入兑换界面失败，任务终止", LogLevel.ERROR)
@@ -1032,8 +1029,12 @@ class Redeemer:
                     break
                 # 统一在这里计数：无论成功/失败/跳过都只算一次。
                 # 同时回调界面统计框（待兑换 = n - 已出结果数）。
+                # ⚠️ 回调要放在「达到上限 break」之前——否则最后那个码的结果
+                #    不会进界面统计框（0.4.0 复查修掉的计数漏更）。
                 if outcome in self.stats:
                     self.stats[outcome] += 1
+                if self.on_result is not None:
+                    self.on_result(outcome)
                 # 尝试次数在 redeem_one 提交成功时已经记过了，这里只报进度
                 total = daily_limiter.count()
                 self.log(
@@ -1045,8 +1046,6 @@ class Redeemer:
                         "（剩余码保留在待兑换库）", LogLevel.OK)
                     self.on_daily_limit_reached(total, daily_limit)
                     break
-                if self.on_result is not None:
-                    self.on_result(outcome)
                 if outcome == "failed" and config.get("redeem.stop_on_failure", False):
                     self.log("遇到失败且已开启「失败即停止」，终止任务", LogLevel.WARN)
                     break
@@ -1097,43 +1096,34 @@ class Redeemer:
 
 # 预览/截图辅助：给 GUI 调用
 def snapshot(path: Path, detail: dict | None = None) -> bool:
-    """截取当前画面供界面预览。
+    """截取当前画面供界面预览（0.4.0 起只有真后台一种模式）。
 
-    优先截【鸣潮游戏窗口】——无论前台还是后台模式，
-    这样你看到的预览就是程序识别时用的同一块画面（前台截整屏会看到别的窗口）。
-    找不到游戏窗口时：后台模式直接报错（不退回整屏，避免拍到工具自己），
-    前台模式才退回整屏。
+    优先截【鸣潮游戏窗口】——这样你看到的预览就是程序识别时用的同一块画面。
+    找不到游戏窗口 / 窗口最小化：直接报错（不退回整屏，避免拍到工具自己）。
     """
     info = detail if isinstance(detail, dict) else {}
-    background = bool(config.get("window.background_mode", False))
     s = Screen()
-    info.update(mode="background" if background else "foreground",
-                target=None, error=None)
+    info.update(mode="background", target=None, error=None)
     from . import winctrl
     kw = str(config.get("window.title_keyword", "鸣潮"))
     win = winctrl.find_window(kw)
     if win is None:
-        if background:
-            cands = winctrl.list_candidates(kw)
-            names = "、".join(c["title"] for c in cands) or "无"
-            info["error"] = (
-                f"未找到游戏窗口（关键字：{kw}；命中的窗口：{names}）。"
-                "请检查设置里的窗口标题关键字，或改用前台模式。"
-            )
-            return False
-        info["target"] = "整个屏幕（未找到游戏窗口）"
-    else:
-        if winctrl.is_minimized(win.hwnd):
-            if background:
-                info["error"] = "游戏窗口已最小化，请先还原（后台模式不能最小化窗口）"
-                return False
-        else:
-            s.window_hwnd = win.hwnd
-            info["target"] = f"鸣潮游戏窗口（{win.title}）"
+        cands = winctrl.list_candidates(kw)
+        names = "、".join(c["title"] for c in cands) or "无"
+        info["error"] = (
+            f"未找到游戏窗口（关键字：{kw}；命中的窗口：{names}）。"
+            "请检查设置里的窗口标题关键字，并确认游戏已启动。"
+        )
+        return False
+    if winctrl.is_minimized(win.hwnd):
+        info["error"] = "游戏窗口已最小化，请先还原（后台模式不能最小化窗口）"
+        return False
+    s.window_hwnd = win.hwnd
+    info["target"] = f"鸣潮游戏窗口（{win.title}）"
 
     ok = s.save(path)
-    info["method"] = getattr(winctrl, "LAST_CAPTURE_METHOD", "none") if s.window_hwnd else "screen"
-    if s.window_hwnd and ok and info["method"] == "dxcam":
+    info["method"] = getattr(winctrl, "LAST_CAPTURE_METHOD", "none")
+    if ok and info["method"] == "dxcam":
         info["warning"] = (
             "窗口直抓不可用（多半是游戏以管理员运行、工具不是），已回退为抓屏；"
             "画面可能被前面的窗口挡住。请右键「启动工具.bat」→ 以管理员身份运行。"

@@ -156,15 +156,7 @@ function renderState(s) {
   const badge = $("#runBadge");
   badge.textContent = running ? "运行中" : "就绪";
   badge.classList.toggle("running", running);
-  const modeBar = $("#modeBar");
-  if (modeBar) {
-    if (s.background) {
-      modeBar.textContent = "当前模式：真后台（消息投递 · 完全不占用鼠标键盘 · 不会把游戏切到前台 · 按 F10 停止 · 窗口不要最小化）";
-    } else {
-      modeBar.textContent = "当前模式：前台（会把游戏切到前台；点击与输入仍走消息投递，不动你的鼠标键盘）";
-    }
-    modeBar.classList.toggle("bg", !!s.background);
-  }
+  // 0.4.0 起只有真后台一种模式，顶部提示条为静态文案（HTML 里写死）
   const st = s.stats || {};
   $("#statSuccess").textContent = st.success || 0;
   $("#statFailed").textContent = st.failed || 0;
@@ -366,6 +358,31 @@ $("#btnBlockDismiss")?.addEventListener("click", async () => {
   poll();
 });
 
+/* 今日次数手动重置：只清本地计数（服务器限流不受影响） */
+$("#btnDailyReset")?.addEventListener("click", async () => {
+  if (!confirm("确定重置「今日次数」？\n\n" +
+    "· 只清空本工具记录的今日尝试计数（data/daily_usage.json）\n" +
+    "· 游戏服务器那边的限流状态不受影响——服务器真限了你，重置后还是会撞墙\n" +
+    "· 正常情况下每天服务器时间 04:00 会自动清零，无需手动重置")) return;
+  try {
+    const r = await post("/api/daily/reset");
+    if (r.ok) {
+      toast(`已重置，当前今日次数 ${r.daily_used}/${r.daily_limit}`);
+      poll();  // 立刻刷新统计框与进度条
+    } else {
+      toast(r.message || "重置失败");
+    }
+  } catch (e) {
+    toast("重置失败：" + e.message);
+  }
+});
+
+/* 「切到鸣潮窗口」：把游戏窗口切到前台方便观察（不影响后台流程） */
+$("#btnToGame")?.addEventListener("click", async () => {
+  const r = await post("/api/window/foreground");
+  toast(r.message || (r.ok ? "已切换" : "切换失败"));
+});
+
 $("#btnRedeemNow").addEventListener("click", async () => {
   // 兑换码输入格式：换行 / 空格 / 中英文逗号 / 分号 都视作分隔符。
   // 例如 "AAA BBB,CCC；DDD" 会被拆成 4 个码；后端再做去空格、去重。
@@ -490,6 +507,7 @@ const SETTING_FIELDS = [
   ["redeem.interval_between_codes", "码间隔(秒,建议5)", "number"],
   ["redeem.daily_limit", "每日兑换上限(个)", "number"],
   ["redeem.recognition_threshold", "识别阈值(0~1)", "number"],
+  ["redeem.confirm_frames", "多帧确认(连续N帧算命中,1=关)", "number"],
   ["redeem.scroll_down_steps", "下滚动格数", "number"],
   ["window.title_keyword", "游戏窗口标题关键字", "text"],
   ["window.stop_hotkey", "停止热键", "text"],
@@ -510,9 +528,9 @@ async function loadSettings() {
       const step = type === "number" ? 'step="any"' : "";
       input = `<input type="${type}" ${step} data-key="${key}" value="${esc(val)}">`;
     }
-    return `<div class="field"><label>${label}</label>${input}</div>`;
+  return `<div class="field"><label>${label}</label>${input}</div>`;
   }).join("") +
-  `<div class="field full"><label><input type="checkbox" data-key="window.background_mode" ${getByPath(cfg, "window.background_mode") ? "checked" : ""}> 后台操作模式(游戏窗口放后面也能兑换，全程不占用鼠标键盘，不会把游戏切到前台)</label></div>
+  `<div class="field full"><label><input type="checkbox" data-key="window.foreground_when_running" ${getByPath(cfg, "window.foreground_when_running") ? "checked" : ""}> 运行时把鸣潮窗口切到前台（观察用：只是方便盯着看，流程仍是真后台，不受影响）</label></div>
    <div class="field full"><label><input type="checkbox" data-key="redeem.stop_on_failure" ${getByPath(cfg, "redeem.stop_on_failure") ? "checked" : ""}> 遇到失败即停止</label></div>
    <div class="field full"><label><input type="checkbox" data-key="ui.floating_log" ${getByPath(cfg, "ui.floating_log") ? "checked" : ""}> 兑换时弹出悬浮日志窗(游戏在前台也能看到进度，可拖动/缩放/滚轮查看历史)</label></div>`;
 }
@@ -586,7 +604,7 @@ $("#btnCopyQQ")?.addEventListener("click", async () => {
 });
 
 $("#btnCheckUpdate")?.addEventListener("click", () => {
-  const v = versionInfo?.version || "v0.3.0";
+  const v = versionInfo?.version || "v0.5.0";
   toast(`当前已是最新版本 ${v}（开发中版本，暂未接入在线更新）`);
 });
 

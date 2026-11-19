@@ -27,8 +27,11 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 # pythonw.exe 没有控制台，stdout/stderr 为 None；重定向到日志文件，避免 print 报错
-(ROOT / "logs").mkdir(parents=True, exist_ok=True)
-_log_fp = open(ROOT / "logs" / "app.log", "a", encoding="utf-8", buffering=1)
+# app.log 带体积上限（默认 2MB），超了自动轮转成 app.log.1 / .2，不会无限长大
+from app.logutil import RotatingLog  # noqa: E402
+
+LOG_PATH = ROOT / "logs" / "app.log"
+_log_fp = RotatingLog(LOG_PATH)
 if sys.stdout is None:
     sys.stdout = _log_fp
 if sys.stderr is None:
@@ -141,10 +144,7 @@ redeem:
   auto_claim_mail: true
 window:
   title_keyword: 鸣潮
-  capture_backend: mss
-  activate_before_start: true
-  background_mode: true
-  input_method: post
+  foreground_when_running: false
   stop_hotkey: f10
 ui:
   theme: dark

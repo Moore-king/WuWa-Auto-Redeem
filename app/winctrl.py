@@ -557,10 +557,13 @@ def post_scroll(hwnd: int, x: int, y: int, amount: int) -> None:
 
 
 def set_foreground(hwnd: int) -> bool:
-    """前台模式：可靠地把游戏窗口切到前台（参考三月七 set_foreground_window_with_retry）。
+    """把游戏窗口可靠地切到前台（参考三月七 set_foreground_window_with_retry）。
 
-    直接 SetForegroundWindow 常被 Windows 焦点策略拒绝，失败时用
-    AttachThreadInput 挂接前台线程后重试——这是三月七验证可行的做法。
+    0.4.0 起只用于**观察场景**：设置里的「运行时把鸣潮窗口切到前台」、
+    兑换页的「切到鸣潮窗口」按钮。它只动窗口焦点，不影响后台流程
+    （截图/点击仍走窗口消息）。直接 SetForegroundWindow 常被 Windows
+    焦点策略拒绝，失败时用 AttachThreadInput 挂接前台线程后重试——
+    这是三月七验证可行的做法。
     """
     if not HAS_WIN32:
         return False

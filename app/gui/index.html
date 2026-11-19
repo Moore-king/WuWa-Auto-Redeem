@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>鸣潮自动兑换工具</title>
-  <link rel="stylesheet" href="app.css?v=20261118a">
+  <link rel="stylesheet" href="app.css?v=20261120c">
 </head>
 <body>
   <div class="app">
@@ -25,7 +25,7 @@
       </nav>
       <div class="sidebar-foot">
         <span class="dot"></span><span id="svcStatus">服务运行中</span>
-        <span class="ver" id="verLabel">v0.3.0</span>
+        <span class="ver" id="verLabel">v0.5.0</span>
       </div>
     </aside>
 
@@ -38,11 +38,14 @@
             <h2>自动兑换</h2>
             <p>粘贴兑换码 → 点「立即兑换」→ 程序自动开跑，用过和过期的会自动跳过</p>
           </div>
-          <div class="head-badge" id="runBadge">就绪</div>
+          <div class="head-tools">
+            <button id="btnToGame" class="btn btn-mini" title="把鸣潮窗口切到前台方便观察（只是看，不影响后台流程）">▣ 切到鸣潮窗口</button>
+            <div class="head-badge" id="runBadge">就绪</div>
+          </div>
         </header>
 
         <div class="control-card">
-          <div id="modeBar" class="mode-bar">当前模式：前台（游戏需在前台）</div>
+          <div id="modeBar" class="mode-bar bg">运行模式：真后台（消息投递 · 完全不占用鼠标键盘 · 不会把游戏切到前台 · 按 F10 停止 · 窗口不要最小化）</div>
 
           <!-- 撞到游戏限流时的醒目提示（默认隐藏，命中后显示；重启后仍在，直到次日04:00） -->
           <div id="blockBanner" class="block-banner" hidden>
@@ -95,6 +98,7 @@
               <span class="stat-num" id="statDaily">0/15</span>
               <span class="stat-label">今日次数</span>
               <span class="stat-bar"><i id="dailyBar"></i></span>
+              <button id="btnDailyReset" class="daily-reset" title="手动重置今日次数计数（只清本工具的记录，游戏服务器那边的限流不受影响）">↺ 重置</button>
             </div>
           </div>
           <p class="stat-legend">
@@ -291,19 +295,21 @@
         <div class="notice notice-guide">
           <span class="notice-ico">ⓘ</span>
           <div>
-            <strong>关于「后台操作模式」</strong><br><br>
-            勾选后，程序会<strong>单独截取鸣潮游戏窗口</strong>来识别按钮，并把点击和输入
-            <strong>以消息方式直接投递到游戏窗口</strong>——全程<strong>不占用你的鼠标键盘</strong>。
-            你前台可以正常上网、看视频、全屏打游戏，程序在后台自己跑。<br><br>
+            <strong>关于运行模式（v0.4.0 起只有真后台）</strong><br><br>
+            本工具<strong>始终以真后台方式运行</strong>：单独截取鸣潮游戏窗口（PrintWindow）来识别按钮，
+            点击和输入<strong>以消息方式直接投递到游戏窗口</strong>——全程<strong>不占用你的鼠标键盘</strong>。
+            你前台可以正常上网、看视频、全屏打游戏，程序在后台自己跑。
+            早期的「前台模式」与后台本就是同一套代码，只多了启动时切一次窗口，已在 v0.4.0 删除。<br><br>
             <b>兑换码怎么进去的：</b>程序把整串兑换码写进<b>系统剪贴板</b>，
             再点游戏输入框右端那个<b>剪贴板小图标</b>，由游戏自己从剪贴板粘贴 ——
             一次到位，不会一个字母一个数字地敲，也不会多出多余字符。
             程序<b>不会</b>去点输入框本身，也<b>不会</b>退回逐字符输入；
             万一粘贴没生效，会直接跳过这个码并在日志里说明原因。<br><br>
+            <b>观察开关：</b>勾选「运行时把鸣潮窗口切到前台」后，任务开始时会把游戏窗口切到前台
+            ——只是方便你盯着看，<b>流程本身不变</b>（照样不碰鼠标键盘）。随时也可以用兑换页顶部的
+            「切到鸣潮窗口」按钮手动切过去看一眼。<br><br>
             <b>限制：</b>游戏窗口<strong>不能最小化</strong>，系统也不能锁屏；
-            如果游戏是「以管理员身份运行」的，工具也需要管理员权限，否则 Windows 会拦截截图和投递。<br><br>
-            <span class="guide-dim">输入方式目前只有「消息投递」这一种：它只往游戏窗口发窗口消息，
-            不会移动你的真实鼠标，所以不存在需要借用鼠标的方案。</span>
+            如果游戏是「以管理员身份运行」的，工具也需要管理员权限，否则 Windows 会拦截截图和投递。
           </div>
         </div>
 
@@ -342,7 +348,7 @@
             </div>
             <div class="about-txt">
               <strong>关于</strong>
-              <small id="aboutCopyright">© 版权所有 2026, Moore-king. 当前版本 v0.3.0</small>
+              <small id="aboutCopyright">© 版权所有 2026, Moore-king. 当前版本 v0.5.0</small>
             </div>
             <button class="btn btn-mini about-btn" id="btnCheckUpdate">检查更新</button>
           </div>
@@ -361,6 +367,6 @@
   </div>
 
   <div id="toast" class="toast"></div>
-  <script src="app.js?v=20261118a"></script>
+  <script src="app.js?v=20261120c"></script>
 </body>
 </html>

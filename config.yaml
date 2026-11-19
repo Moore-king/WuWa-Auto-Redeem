@@ -8,15 +8,13 @@ redeem:
   scroll_down_steps: 6
   stop_on_failure: false
   recognition_threshold: 0.82
+  confirm_frames: 2
   auto_claim_mail: true
   claim_wait_timeout: 15
   claim_settle_delay: 3
 window:
   title_keyword: 鸣潮
-  capture_backend: mss
-  activate_before_start: true
-  background_mode: false
-  input_method: post
+  foreground_when_running: false
   stop_hotkey: f10
 ui:
   theme: dark

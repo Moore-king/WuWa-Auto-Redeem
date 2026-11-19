@@ -269,8 +269,6 @@ class AppState:
                 "blocked_at": self.blocked_at,
                 "blocked_reset_at": self.blocked_reset_at,
                 "interval": float(config.get("redeem.interval_between_codes", 5.0) or 5.0),
-                "background": bool(config.get("window.background_mode", False)),
-                "input_method": "post",
                 "float_visible": bool(self._float.visible) if self._float else False,
                 "float_available": self._float_ok,
                 # 悬浮窗详细状态（位置/大小/置顶/穿透/收起），供网页右侧说明面板显示
@@ -423,6 +421,39 @@ class APIHandler(SimpleHTTPRequestHandler):
                 # 「清空显示」：日志显示与四个统计框一起归零
                 state.reset_stats()
                 self._json({"ok": True})
+            elif path == "/api/daily/reset":
+                # 「今日次数」手动重置：只清本地的尝试计数
+                # （data/daily_usage.json 里当前服务器日的记录）。
+                # ⚠️ 服务器那边的限流不受影响——这个按钮用于纠正本地
+                #    计数错了 / 想主动撞一次墙确认的情况。
+                day = daily_limiter.today()
+                daily_limiter.reset()
+                state.push_log(
+                    f"已手动重置「今日次数」（服务器日 {day} 的计数已清零）。"
+                    "注意：游戏服务器那边的限流状态不受此影响。", LogLevel.WARN)
+                self._json({"ok": True, "daily_used": daily_limiter.count(),
+                            "daily_limit": int(config.get("redeem.daily_limit", 15) or 0)})
+            elif path == "/api/window/foreground":
+                # 「切到鸣潮窗口」按钮：把游戏窗口切到前台，方便观察。
+                # 只动窗口焦点，不影响后台流程（截图/点击仍走窗口消息）。
+                from . import winctrl
+                kw = str(config.get("window.title_keyword", "鸣潮"))
+                win = winctrl.find_window(kw)
+                if win is None:
+                    self._json({"ok": False,
+                                "message": f"未找到标题含「{kw}」的游戏窗口，请确认游戏已启动"})
+                    return
+                if winctrl.is_minimized(win.hwnd):
+                    # 先还原再切前台，最小化窗口 SetForegroundWindow 会被拒绝
+                    import win32gui, win32con
+                    try:
+                        win32gui.ShowWindow(win.hwnd, win32con.SW_RESTORE)
+                    except Exception:
+                        pass
+                if winctrl.set_foreground(win.hwnd):
+                    self._json({"ok": True, "message": f"已切换到：{win.title}"})
+                else:
+                    self._json({"ok": False, "message": "切换前台未确认成功（可手动点一下游戏窗口）"})
             elif path == "/api/floatlog":
                 # 手动显示/隐藏悬浮日志窗，以及面板上的其它操作
                 action = str(body.get("action", "toggle"))

@@ -26,6 +26,7 @@ DEFAULTS: Dict[str, Any] = {
         "scroll_down_steps": 6,         # 进入其他设置页后向下滚动的格数（找底部兑换码入口）
         "stop_on_failure": False,       # 遇到失败是否停止
         "recognition_threshold": 0.82,  # 模板匹配阈值
+        "confirm_frames": 2,            # 多帧确认：连续 N 帧命中才认定（防弹窗淡入误判），1=关闭
         # 兑换码一律走「剪贴板 + 游戏自带粘贴图标」自动完成，无需开关
         "auto_claim_mail": True,        # 每批兑换跑完都去邮箱点「全部领取」（没有就不点）
         "claim_wait_timeout": 15,        # 领奖时最多等多少秒让邮件页渲染出「全部领取」/「暂无邮件」
@@ -34,10 +35,9 @@ DEFAULTS: Dict[str, Any] = {
     # 窗口与截图
     "window": {
         "title_keyword": "鸣潮",        # 游戏窗口标题关键字
-        "capture_backend": "mss",       # mss / pyautogui
-        "activate_before_start": True,  # 开始前激活游戏窗口（前台模式）
-        "background_mode": False,       # 后台操作模式：窗口放后面也能识别点击
-        "input_method": "post",         # 后台输入方式：post=真后台消息投递（不碰鼠标键盘）
+        # 观察开关：任务开始时把鸣潮窗口切到前台，方便盯着看。
+        # 只是"看"，不影响后台流程 —— 截图/点击仍走窗口消息，不碰鼠标键盘。
+        "foreground_when_running": False,
         "stop_hotkey": "f10",           # 全局停止热键（后台可用）
     },
     # 界面

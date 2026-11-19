@@ -12,16 +12,14 @@ redeem:
   scroll_down_steps: 6          # 其他设置页向下滚动找「兑换码」入口的格数
   stop_on_failure: false        # 遇到失败是否停止
   recognition_threshold: 0.82   # 模板匹配阈值 0~1，误识别可调高，识别不到可调低
+  confirm_frames: 2             # 多帧确认：连续 N 帧都命中才认定（防弹窗淡入/动画瞬间误判），1=关闭
   auto_claim_mail: true         # 每批兑换码跑完都去邮箱点「全部领取」（邮箱是空的就没有可点）
   claim_wait_timeout: 15         # 领奖时最多等多少秒让邮件页渲染出「全部领取」/「暂无邮件」
   claim_settle_delay: 3          # 判定「暂无邮件」后再等几秒复查一次（防刚打开页面时的误判）
 
 window:
-  title_keyword: 鸣潮           # 游戏窗口标题关键字，用于自动激活/后台定位
-  capture_backend: mss          # 截图后端：mss / pyautogui
-  activate_before_start: true   # 开始前自动激活游戏窗口（前台模式）
-  background_mode: false        # 后台操作模式：游戏窗口放其他窗口后面也能识别点击
-  input_method: post            # 后台输入方式：post=真后台消息投递（完全不碰鼠标键盘）
+  title_keyword: 鸣潮           # 游戏窗口标题关键字，用于后台定位
+  foreground_when_running: false # 观察开关：任务开始时把鸣潮窗口切到前台（只是方便看着，不影响后台流程）
   stop_hotkey: f10              # 全局停止热键（后台也能触发）
 
 ui:

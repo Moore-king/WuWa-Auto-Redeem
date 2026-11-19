@@ -69,7 +69,12 @@ class FakeVision:
         return StepResult(ok, f"找到 {name}" if ok else f"未匹配 {name}",
                           self.POS.get(name, (10, 10)) if ok else None)
 
-    def wait_template(self, name, timeout=8.0, threshold=None, interval=0.3):
+    def find_stable(self, name, threshold=None, frames=None):
+        # 测试替身：多帧确认压缩成一次判定
+        return self.find_template(name, threshold)
+
+    def wait_template(self, name, timeout=8.0, threshold=None, interval=0.3,
+                      confirm=None):
         return self.find_template(name, threshold)
 
 
