@@ -42,13 +42,35 @@ class AppState:
         # 不再从日志或 codebook.pending 现算——那会导致兑换完/取消后"待兑换"还挂着数字。
         self.session = {"success": 0, "failed": 0, "skipped": 0, "pending": 0}
         self.redeemer = Redeemer(log=self.push_log, on_result=self.on_result,
-                                  on_daily_limit=self.on_daily_limit)
+                                  on_daily_limit=self.on_daily_limit,
+                                  on_blocked=self.on_blocked_reached)
         self._worker: threading.Thread | None = None
         # 悬浮日志窗（阶段二）：与网页日志同源，游戏在前台也能看到进度
         self._float = None
         self._float_ok = FloatingLog is not None
         # 真后台能力诊断缓存（5 秒 TTL，避免每次轮询都抓一次图）
         self._cap_diag: dict | None = None
+        # 撞墙状态（服务器限流）：常驻到次日 04:00 自动解除。
+        # 13:30 那版这里没初始化，但 log_snapshot() 已经在读这三个属性，
+        # 导致 /api/state 直接抛 AttributeError、界面拿不到状态。
+        self.blocked = False
+        self.blocked_remaining = 0
+        self.blocked_at = ""
+        self.blocked_reset_at = ""
+        self._load_blocked_state()
+
+    def _load_blocked_state(self) -> None:
+        """启动时把上次残留的撞墙状态读回来（过了 04:00 会自动清除）。"""
+        try:
+            data = blocked_state.current()
+        except Exception:
+            return
+        if not data:
+            return
+        self.blocked = True
+        self.blocked_remaining = int(data.get("remaining") or 0)
+        self.blocked_at = str(data.get("blocked_at") or "")
+        self.blocked_reset_at = str(data.get("reset_at") or "")
 
     # ---------- 批次统计（供界面四个框显示） ----------
     def begin_batch(self, n: int) -> None:
@@ -77,6 +99,25 @@ class AppState:
         with self.lock:
             self.session["daily_used"] = used
             self.session["daily_limit"] = limit
+
+    def on_blocked_reached(self, remaining: int = 0) -> None:
+        """撞到游戏限流时回调。
+
+        剩余未兑码必须**如实保留在待兑换库里**（不 mark_used），
+        同时把状态持久化，常驻到次日 04:00 自动解除。
+        """
+        remaining = max(0, int(remaining or 0))
+        try:
+            data = blocked_state.mark_blocked(remaining)
+        except Exception:
+            data = {}
+        with self.lock:
+            self.blocked = True
+            self.blocked_remaining = remaining
+            self.blocked_at = str(data.get("blocked_at") or "")
+            self.blocked_reset_at = str(data.get("reset_at") or "")
+            # 待兑换数如实反映库里还剩多少（不归零）
+            self.session["pending"] = remaining
 
     def reset_stats(self) -> None:
         """清空日志 / 新批次 / 程序重启：四个框全部归零。"""

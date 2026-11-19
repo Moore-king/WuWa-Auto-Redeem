@@ -8,3 +8,12 @@ data/floatlog_state.json
 .webview-data/
 .browser-profile/
 assets/templates/_preview.png
+
+# 临时工作文件（会话考古用，不入库）
+_base1305/
+_g2/
+_*.py
+!_probe_*.py
+_*.json
+!config.json
+!package.json
