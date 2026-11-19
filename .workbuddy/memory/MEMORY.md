@@ -115,12 +115,30 @@ BetterGI AutoCode **未采用**（联网取码功能也没做，只支持手动�
    - 调用点：`Redeemer._save_result_shot()` 存完顺手清一次（不要在任何循环里调用）。
    - 新增截图落盘点时，记得走 `_save_result_shot()`，别自己 `screen.save()`，
      否则那张图不受清理管辖。
-17. **检查更新 = GitHub Releases API**（v0.6.0）：`check_update()` 6s 超时、
+18. **检查更新 = GitHub Releases API**（v0.6.0）：`check_update()` 6s 超时、
    失败返回人话 message 不抛异常；界面按钮和托盘菜单共用这一份。
    仓库还没发 Release 时返回 ok=False 是**正常状态**，不要当成 bug。
-18. **git 版本纪律**（2026-11-20 用户要求）：**每个版本号一个提交 + 一个 tag**。
+19. **git 版本纪律**（2026-11-20 用户要求）：**每个版本号一个提交 + 一个 tag**。
    教训：0.4.0 做完没有提交，导致后来只能和 0.5.0 合并成一个 `b60bcd6`
    （tag `v0.5.0`）——历史里没有独立的 0.4.0。以后改完一个版本立刻 commit + tag。
+20. **打包纪律**（v0.6.2，`build_exe.spec` + `打包exe.bat`）：
+   - **一次性发布配置**：onedir（`COLLECT`）+ `uac_admin=True` + `console=False`
+     + `upx=False`。别改回 onefile（冷启动 5~10 秒、招杀软）。
+   - **依赖清单必须干净**：`pyautogui` / `mss` 已彻底移除，**不要再加回来**；
+     它们会拖进 pyscreeze/pymsgbox/mouseinfo 等误报常客。
+   - **资源三件套必须进 datas**：`config.default.yaml`、`app/gui`、
+     `assets/templates`。漏一个 → exe 界面空白 / 模板全没。
+   - **`win32ui` 依赖 MFC**：它在 `site-packages/pythonwin/`，PyInstaller 不收集
+     `mfc140u.dll` → 换机器就 `DLL load failed`（截图/悬浮窗全废）。
+     spec 里的 `binaries` 必须保留 System32 的 mfc140u/mfc140/msvcp140。
+   - **路径一律走 `app/paths.py`**：`app_root()` 可写、`res_root()` 只读，
+     默认配置用 `default_config_path()`（exe 同级 → 包内）。
+     **不要在任何模块写 `Path(__file__).parent` 当数据目录**。
+   - **首次运行必须生成带注释的 config.yaml**（`config.ensure_config_file()`，
+     文本复制；`yaml.safe_dump` 会丢注释）。
+   - **打包后必须再验一轮**（源码跑通 ≠ exe 跑通）；验证技巧：另做一个
+     `console=True`、不带 UAC 的临时探针 exe 跑 import/路径检查，用完即删。
+     探针的 hiddenimports 要和正式 spec 对齐，否则验的是假安全。
 
 ## 关键模板裁图铁律（踩过的坑）
 - `result_*`（成功/已使用/同类奖励/已过期/无效）**只裁末两字**。
@@ -239,11 +257,11 @@ BetterGI AutoCode **未采用**（联网取码功能也没做，只支持手动�
 
 ## 常用命令
 ```bash
-python tools/verify_all.py        # 全量回归（语法/模板/交叉匹配/每日次数/输入46/悬浮窗37/撞墙126/4c识别13/4d工程16）
+python tools/verify_all.py        # 全量回归（4c识别13 / 4d工程16 / 4e清理10 / 4f打包21 / 输入46 / 悬浮窗37 / 撞墙126）
 python tools/verify_input.py      # 兑换码输入方式自检（剪贴板/粘贴图标，46 项）
 python tools/verify_floatlog.py   # 悬浮窗交互自检（真实鼠标驱动，37 项）
 python tools/verify_blocked.py    # 撞墙处理 & 每日次数 & 待兑换库自检（70 项）
-python -m PyInstaller --noconfirm --clean build_exe.spec
+python -m PyInstaller build_exe.spec --noconfirm --clean   # 打包（或双击 打包exe.bat）
 ```
 
 ## 参考资料
