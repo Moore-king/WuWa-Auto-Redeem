@@ -4,6 +4,8 @@ const $$ = (s) => Array.from(document.querySelectorAll(s));
 
 let lastLogId = 0;
 let pollTimer = null;
+// 待兑换库的刷新签名（统计值变了才去拉码库）
+let lastLibSig = "";
 
 /* ---------- 工具 ---------- */
 async function api(path, opts = {}) {
@@ -71,6 +73,72 @@ $("#btnFloatLog").addEventListener("click", async () => {
   toast(r.visible ? "悬浮日志窗已显示" : "悬浮日志窗已隐藏");
 });
 
+/* 悬浮窗说明面板上的快捷操作 */
+async function floatAction(action, extra = {}) {
+  const r = await post("/api/floatlog", { action, ...extra });
+  if (!r || !r.available) {
+    toast("悬浮窗不可用（缺少 pywin32 组件）");
+    return;
+  }
+  await poll();     // 立刻刷新面板状态
+}
+$("#btnFgToggle").addEventListener("click", async () => {
+  const r = await post("/api/floatlog", { action: "toggle" });
+  if (!r || !r.available) { toast("悬浮窗不可用"); return; }
+  toast(r.visible ? "悬浮窗已显示" : "悬浮窗已隐藏");
+  poll();
+});
+$("#btnFgReset").addEventListener("click", async () => {
+  await floatAction("reset_size");
+  toast("悬浮窗已恢复默认大小");
+});
+$("#btnFgTopmost").addEventListener("click", async () => {
+  await floatAction("topmost");
+  toast("已切换窗口置顶");
+});
+$("#btnFgThrough").addEventListener("click", async () => {
+  await floatAction("through");
+  toast("已切换点击穿透");
+});
+
+/* 渲染右侧「悬浮窗使用说明」面板的实时状态 */
+function renderFloatGuide(s) {
+  const info = s.float_info || {};
+  const st = $("#fgState");
+  const on = !!info.visible;
+  if (st) {
+    st.textContent = on ? (info.collapsed ? "已显示（收起）" : "已显示") : "未显示";
+    st.classList.toggle("on", on);
+  }
+  const pos = info.pos || {};
+  const setTxt = (id, txt, cls) => {
+    const el = $("#" + id);
+    if (!el) return;
+    el.textContent = txt;
+    el.className = "fg-v" + (cls ? " " + cls : "");
+  };
+  setTxt("fgPos", on && pos.x !== undefined ? `${pos.x}, ${pos.y}` : "—");
+  setTxt("fgSize", on && pos.w ? `${pos.w} × ${pos.h}` : "—");
+  setTxt("fgTop", on ? (info.topmost ? "开" : "关") : "—", on ? (info.topmost ? "yes" : "no") : "");
+  setTxt("fgPass", on ? (info.click_through ? "开" : "关") : "—", on ? (info.click_through ? "yes" : "no") : "");
+
+  const bt = $("#btnFgToggle");
+  if (bt) {
+    bt.textContent = on ? "隐藏悬浮窗" : "显示悬浮窗";
+    bt.classList.toggle("on", on);
+  }
+  const bm = $("#btnFgTopmost");
+  if (bm) {
+    bm.textContent = "置顶：" + (info.topmost ? "开" : "关");
+    bm.classList.toggle("on", !!info.topmost);
+  }
+  const bp = $("#btnFgThrough");
+  if (bp) {
+    bp.textContent = "穿透：" + (info.click_through ? "开" : "关");
+    bp.classList.toggle("on", !!info.click_through);
+  }
+}
+
 function resetStatsUI() {
   ["statSuccess", "statFailed", "statSkipped", "statPending"].forEach(id => {
     const el = $("#" + id);
@@ -102,7 +170,7 @@ function renderState(s) {
   $("#statFailed").textContent = st.failed || 0;
   $("#statSkipped").textContent = st.skipped || 0;
   $("#statPending").textContent = s.pending || 0;
-  // 每日额度：跨程序重启保留，只有兑换成功才 +1
+  // 每日次数：跨程序重启保留，每提交一次兑换 +1（成功失败都算）
   const lim = s.daily_limit || 0;
   const used = s.daily_used || 0;
   const dailyEl = $("#statDaily");
@@ -121,16 +189,49 @@ function renderState(s) {
     const ln = $("#limitNum"), iv = $("#intervalNum");
     if (ln) ln.textContent = lim > 0 ? lim : "不限";
     if (iv) iv.textContent = s.interval || 5;
+    // 显示下次重置时刻（服务器日切点 = 04:00），让人知道什么时候能再试
+    const resetEl = $("#dailyReset");
+    if (resetEl) {
+      const raw = String(s.daily_reset_at || "");
+      if (raw) {
+        // "2026-11-20T04:00:00" → "11-20 04:00"
+        const m = raw.match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/);
+        resetEl.textContent = m ? `${m[2]}-${m[3]} ${m[4]}:${m[5]}` : raw;
+      }
+    }
+  }
+  // 撞到游戏限流 → 显示醒目提示条
+  const bb = $("#blockBanner");
+  if (bb) {
+    if (s.blocked) {
+      const left = s.blocked_remaining || 0;
+      // 服务器 04:00 日切点：格式 "2026-11-20T04:00:00" → "11-20 04:00"
+      const raw = String(s.blocked_reset_at || "");
+      const m = raw.match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/);
+      const when = m ? `${m[2]}-${m[3]} ${m[4]}:${m[5]}` : "次日 04:00";
+      $("#blockText").innerHTML =
+        `游戏提示「今日尝试次数过于频繁，请于服务器时间次日 04:00 后再尝试」——` +
+        `服务器今天不再受理兑换，任务已暂停。<br>` +
+        (left > 0
+          ? `<b>剩余 ${left} 个兑换码已保留在待兑换库</b>（没有标记为已用，不会丢失），`
+          : `待兑换库里的码<b>原样保留</b>（不会丢失），`) +
+        `服务器时间 <b>${when}</b> 后重新点「立即兑换」即可继续。<br>` +
+        `<span style="opacity:.75">这条提示会<b>一直保留到 ${when}</b>，` +
+        `关掉软件再打开也还在。</span>`;
+      bb.hidden = false;
+    } else {
+      bb.hidden = true;
+    }
   }
   // 悬浮窗按钮状态
   const fb = $("#btnFloatLog");
   if (fb) {
     if (!s.float_available) {
       fb.disabled = true;
-      fb.textContent = "▣ 悬浮窗不可用";
+      fb.textContent = "🪟 悬浮窗不可用";
     } else {
       fb.classList.toggle("on", !!s.float_visible);
-      fb.textContent = s.float_visible ? "▣ 隐藏悬浮窗" : "▣ 悬浮窗";
+      fb.textContent = s.float_visible ? "🪟 隐藏悬浮窗" : "🪟 悬浮窗";
     }
   }
 }
@@ -152,34 +253,126 @@ async function poll() {
     const s = await api("/api/state?since=" + lastLogId);
     renderState(s);
     appendLogs(s.logs);
+    // 兑换结果一变，待兑换库就跟着变（成功的码移出）→ 刷新一次。
+    // 用统计值做签名，没变化就不请求，避免每秒都拉一次码库。
+    const sig = JSON.stringify([s.stats, s.pending]);
+    if (sig !== lastLibSig) {
+      lastLibSig = sig;
+      loadCodes();
+    }
   } catch (e) { /* 服务暂不可用时忽略 */ }
 }
 
 /* ---------- 兑换（一步式）+ 已用核对 ---------- */
+// 结果类型 → 显示用的短标签 + 颜色 class 后缀
+const RESULT_MARKS = {
+  success:  { label: "成功",    cls: "ut-success" },
+  used:     { label: "已使用",  cls: "ut-used" },
+  typeused: { label: "同类奖励", cls: "ut-typeused" },
+  expired:  { label: "已过期",  cls: "ut-expired" },
+  invalid:  { label: "无效",    cls: "ut-invalid" },
+};
+
 let usedCodes = [];
+let usedRecords = [];
+let pendingCodes = [];
+
 async function loadCodes() {
   const d = await api("/api/codes");
   usedCodes = d.used || [];
+  usedRecords = d.used_records || [];
+  // 待兑换库：服务端返回的就是「还没出结果的码」（出了结果的已被移出码库）
+  pendingCodes = d.library || [];
   $("#usedCount").textContent = `${usedCodes.length} 个已用`;
   renderUsed();
+  renderPending();
 }
 function renderUsed() {
   const kw = ($("#usedSearch")?.value || "").trim().toLowerCase();
-  const list = kw ? usedCodes.filter(u => u.toLowerCase().includes(kw)) : usedCodes;
-  $("#usedList").innerHTML = list.length
-    ? list.map(u => `<span class="used-tag">${esc(u)}</span>`).join("")
+  // 优先用带结果的记录（能着色）；旧数据没有结果时退回纯码列表
+  let items = usedRecords.length
+    ? usedRecords.map(r => ({ code: r.code, result: r.result }))
+    : usedCodes.map(c => ({ code: c, result: "success" }));
+  if (kw) items = items.filter(i => i.code.toLowerCase().includes(kw));
+  const mini = $("#usedStatMini");
+  if (mini) {
+    const n = items.length;
+    mini.textContent = n ? `${n} 条记录` : "";
+  }
+  $("#usedList").innerHTML = items.length
+    ? items.map(i => {
+        const m = RESULT_MARKS[i.result] || RESULT_MARKS.success;
+        return `<span class="used-tag ${m.cls}" title="${esc(m.label)}">${esc(i.code)}<span class="ut-mark">${esc(m.label)}</span></span>`;
+      }).join("")
     : `<span class="muted">${kw ? "没有匹配的兑换码" : "暂无已使用兑换码"}</span>`;
 }
 $("#usedSearch")?.addEventListener("input", renderUsed);
+
+/* ---------- 待兑换库 ---------- */
+function renderPending() {
+  const kw = ($("#pendingSearch")?.value || "").trim().toLowerCase();
+  let items = pendingCodes;
+  if (kw) items = items.filter(i => (i.code || "").toLowerCase().includes(kw));
+  // 待兑换库里的码 = 还没出结果的（服务端已把出了结果的移出码库）。
+  // 已过期的码还留在库里（提示用户可以删掉），但不算「待兑换」。
+  const nPending = pendingCodes.filter(i => !i.status || i.status === "pending").length;
+  const cnt = $("#pendingCount");
+  if (cnt) cnt.textContent = `${nPending} 个待兑换`;
+  // 提示文案：告诉用户「不用粘贴也能兑」，并且报出具体有几个码
+  const hint = $("#redeemHintText");
+  if (hint) {
+    hint.innerHTML = nPending > 0
+      ? `输入框留空也可以点 —— 会直接兑换<b>待兑换库</b>里这 <b>${nPending}</b> 个码。`
+      : `输入框留空也可以点 —— 会直接兑换<b>待兑换库</b>里已有的码。`;
+  }
+  const box = $("#pendingList");
+  if (!box) return;
+  box.innerHTML = items.length
+    ? items.map(i => {
+        const expired = i.status === "expired";
+        const mark = expired ? "已过期" : "";
+        const cls = expired ? "pd-expired" : "";
+        const title = expired ? `title="${esc(i.status_label || mark)}"` : "";
+        // 待兑换的码给删除按钮（×），过期的也给（可以清理掉）
+        const x = `<span class="x" data-code="${esc(i.code)}" title="从待兑换库移除">×</span>`;
+        return `<span class="pd-tag ${cls}" ${title}>${esc(i.code)}${mark ? `<span class="pd-mark">${esc(mark)}</span>` : ""}${x}</span>`;
+      }).join("")
+    : `<span class="muted">${kw ? "没有匹配的兑换码" : "暂无待兑换码"}</span>`;
+  // 单个移除
+  box.querySelectorAll(".x").forEach(x => {
+    x.addEventListener("click", async () => {
+      const code = x.dataset.code;
+      await post("/api/codes/remove", { code });
+      toast(`已从待兑换库移除 ${code}`);
+      loadCodes();
+    });
+  });
+}
+$("#pendingSearch")?.addEventListener("input", renderPending);
+
+$("#btnClearPending")?.addEventListener("click", async () => {
+  if (!confirm("确定清空待兑换库？所有待兑换的码都会被移除（已用记录不受影响）。")) return;
+  await post("/api/codes/clear");
+  toast("待兑换库已清空");
+  loadCodes();
+});
+
+/* 撞墙提示：允许用户手动忽略（万一识别错了还想继续试） */
+$("#btnBlockDismiss")?.addEventListener("click", async () => {
+  const r = await post("/api/blocked/dismiss");
+  toast(r.ok ? "已忽略限流提示，可以继续尝试" : (r.message || "操作失败"));
+  poll();
+});
 
 $("#btnRedeemNow").addEventListener("click", async () => {
   // 兑换码输入格式：换行 / 空格 / 中英文逗号 / 分号 都视作分隔符。
   // 例如 "AAA BBB,CCC；DDD" 会被拆成 4 个码；后端再做去空格、去重。
   const text = $("#codeInput").value;
   const codes = text.split(/[\s,，;；]+/).filter(Boolean);
-  if (!codes.length) { toast("请先粘贴兑换码"); return; }
-  // 有效期是【整批统一】的一个日期：填入后，上面这批码全部打上同一个截止时间；
-  // 不是给单个码分别设置。留空则该批码长期有效。
+  // ⚠️ 输入框为空**不代表**没有码可兑 —— 待兑换库里可能还留着
+  //    昨天撞墙没兑完的码。所以这里不拦，交给后端判断：
+  //    后端会先并入新码，没有新码就用库里已有的。
+  //    只有「输入框空 + 库里也空」才是真的没码可兑。
   const dateVal = $("#codeExpiry").value; // YYYY-MM-DD 或空
   const btn = $("#btnRedeemNow");
   const old = btn.textContent;
@@ -191,11 +384,14 @@ $("#btnRedeemNow").addEventListener("click", async () => {
     if (r.ok) {
       $("#codeInput").value = "";
       $("#codeExpiry").value = "";
-      // 新批次：四个框立刻重置，待兑换直接显示本批数量 n
+      // 新批次：四个框立刻重置，待兑换显示库里实际待兑换的总数
       resetStatsUI();
       $("#statPending").textContent = String(r.count || codes.length);
       // 注意：lastLogId 不能清零，否则下一次轮询会把服务端的旧日志重新灌回来
       $("#logBox").innerHTML = "";
+      // 待兑换库已并入这批新码 → 立刻刷新
+      lastLibSig = "";
+      loadCodes();
     }
   } catch (e) {
     toast("启动失败：" + e.message);
@@ -218,7 +414,7 @@ const TPL_STEPS = [
   ["other_settings", "③ 其他设置", "设置界面左侧的扳手图标"],
   ["redeem_button", "④ 兑换按钮", "其他设置页最底部的「兑换」按钮"],
   ["input_box", "⑤ 兑换输入框", "弹窗里「请输入兑换码」那行提示文字"],
-  ["paste_button", "⑥ 粘贴图标(可选)", "弹窗输入框右侧的剪贴板粘贴小图标"],
+  ["paste_button", "⑥ 粘贴图标", "输入框为空时出现在输入框右端的剪贴板小图标（点它游戏会从系统剪贴板粘贴整串兑换码）"],
   ["confirm", "⑦ 确认按钮", "兑换弹窗底部的「确认」两个字"],
   ["cancel_button", "⑧ 取消按钮", "兑换弹窗底部的「取消」两个字（失败时用来关弹窗）"],
   ["result_success", "⑨ 兑换成功", "「兑换成功 请前往邮箱领取奖励」提示文字"],
@@ -226,9 +422,11 @@ const TPL_STEPS = [
   ["result_typeused", "⑪ 同类奖励", "「已兑换过同类奖励」红条文字"],
   ["result_expired", "⑫ 已过期", "「兑换码已过期」红条文字"],
   ["result_invalid", "⑬ 无效码", "「无效兑换码」红条文字"],
-  ["result_success_confirm", "⑭ 成功弹窗确认", "兑换成功弹窗里的「确认」两个字"],
-  ["mail_entry", "⑮ 邮件图标", "终端页底栏的信封图标（领奖用）"],
-  ["claim_all", "⑯ 全部领取", "邮件页左下的「全部领取」按钮"],
+  ["result_too_frequent", "⑭ 尝试次数过多", "「今日尝试次数过于频繁」红条文字（识别到就暂停任务，剩余码保留在待兑换库）"],
+  ["result_success_confirm", "⑮ 成功弹窗确认", "兑换成功弹窗里的「确认」两个字"],
+  ["mail_entry", "⑯ 邮件图标", "终端页底栏的信封图标（领奖用）"],
+  ["claim_all", "⑰ 全部领取", "邮件页左下的「全部领取」按钮（有可领奖励时才会出现）"],
+  ["mail_empty", "⑱ 暂无邮件", "邮箱页中间的「暂无邮件」四个字（说明邮箱里什么都没有，没东西可点）"],
 ];
 
 async function loadTemplates() {
@@ -264,7 +462,7 @@ $("#btnSnap").addEventListener("click", async () => {
       $("#snapHint").style.display = "none";
       meta.className = r.warning ? "snap-meta bad" : "snap-meta";
       const src = r.method === "dxcam"
-        ? "抓屏回退（可能被前排窗口挡住）"
+        ? "抓屏回退（画面可信，但要求游戏窗口不被遮挡）"
         : (String(r.target || "").includes("鸣潮") ? "鸣潮游戏窗口" : "整个屏幕");
       meta.textContent = `截图来源：${src} — ${r.target || "未知"}${r.warning ? " ⚠ " + r.warning : ""}`;
       toast(r.warning ? "截图可用，但不是真正的后台窗口画面" : "截图已更新");
@@ -314,8 +512,7 @@ async function loadSettings() {
   }).join("") +
   `<div class="field full"><label><input type="checkbox" data-key="window.background_mode" ${getByPath(cfg, "window.background_mode") ? "checked" : ""}> 后台操作模式(游戏窗口放后面也能兑换，全程不占用鼠标键盘，不会把游戏切到前台)</label></div>
    <div class="field full"><label><input type="checkbox" data-key="redeem.stop_on_failure" ${getByPath(cfg, "redeem.stop_on_failure") ? "checked" : ""}> 遇到失败即停止</label></div>
-   <div class="field full"><label><input type="checkbox" data-key="redeem.use_clipboard" ${getByPath(cfg, "redeem.use_clipboard") ? "checked" : ""}> 使用剪贴板粘贴兑换码(推荐)</label></div>
-   <div class="field full"><label><input type="checkbox" data-key="ui.floating_log" ${getByPath(cfg, "ui.floating_log") ? "checked" : ""}> 兑换时弹出悬浮日志窗(游戏在前台也能看到进度，可拖动/缩放/滚轮查看历史)</label></div>`;
+   <div class="field full"><label><input type="checkbox" data-key="ui.floating_log" ${getByPath(cfg, "ui.floating_log") ? "checked" : ""}> 兑换时弹出悬浮日志窗(游戏在前台也能看到进度，鼠标可穿透)</label></div>`;
 }
 function getByPath(obj, path) {
   return path.split(".").reduce((o, k) => (o || {})[k], obj);
@@ -330,10 +527,72 @@ $("#btnSaveConfig").addEventListener("click", async () => {
   toast("设置已保存");
 });
 
+/* ---------- 关于（版本 / 反馈 / 检查更新） ---------- */
+let versionInfo = null;
+
+// 侧边栏版本号 + 关于区块文案，都从 /api/version 取（唯一来源 app/version.py）
+async function loadVersion() {
+  try {
+    const v = await api("/api/version");
+    versionInfo = v;
+    const vl = $("#verLabel");
+    if (vl) vl.textContent = v.version;
+    const cp = $("#aboutCopyright");
+    if (cp) cp.textContent = `${v.copyright}. 当前版本 ${v.version}`;
+    const gh = $("#linkGithub");
+    if (gh) gh.href = v.github_url;
+    const qq = $("#btnCopyQQ");
+    if (qq) qq.textContent = `QQ ${v.qq}`;
+    const nt = $("#aboutNote");
+    if (nt) nt.textContent = "开发中版本，接口随时可能调整";
+  } catch (e) { /* 服务没起来时忽略，界面用默认占位 */ }
+}
+
+// 复制到剪贴板（http 环境下 navigator.clipboard 不可用，退回 execCommand）
+async function copyText(text) {
+  try {
+    if (navigator.clipboard && window.isSecureContext) {
+      await navigator.clipboard.writeText(text);
+      return true;
+    }
+  } catch (e) { /* 落到下面的兜底 */ }
+  try {
+    const ta = document.createElement("textarea");
+    ta.value = text;
+    ta.style.position = "fixed";
+    ta.style.opacity = "0";
+    document.body.appendChild(ta);
+    ta.select();
+    const ok = document.execCommand("copy");
+    document.body.removeChild(ta);
+    return ok;
+  } catch (e) {
+    return false;
+  }
+}
+
+$("#btnFeedback")?.addEventListener("click", async () => {
+  const qq = versionInfo?.qq || "2132661428";
+  const ok = await copyText(qq);
+  toast(ok ? `QQ ${qq} 已复制，可直接加好友反馈` : `反馈 QQ：${qq}`);
+});
+
+$("#btnCopyQQ")?.addEventListener("click", async () => {
+  const qq = versionInfo?.qq || "2132661428";
+  const ok = await copyText(qq);
+  toast(ok ? `QQ ${qq} 已复制` : `QQ：${qq}`);
+});
+
+$("#btnCheckUpdate")?.addEventListener("click", () => {
+  const v = versionInfo?.version || "v0.3.0";
+  toast(`当前已是最新版本 ${v}（开发中版本，暂未接入在线更新）`);
+});
+
 /* ---------- 启动 ---------- */
 // 注意：gotoPage 必须放在文件末尾调用 —— TPL_STEPS / SETTING_FIELDS 都是
 // 后声明的 const，提前调用会踩到暂时性死区（TDZ）导致模板/设置页空白。
 gotoPage(location.hash.slice(1) || "redeem", false);
 loadCodes();
+loadVersion();
 poll();
 pollTimer = setInterval(poll, 1000);

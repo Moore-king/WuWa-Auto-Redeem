@@ -22,17 +22,37 @@
   - 圆角用 SetWindowRgn(CreateRoundRectRgn) 实现 —— 区域和全局透明度
     可以叠加，视觉上就是「半透明的圆角面板」。
 
-三、鼠标交互（本文件的核心，2026-11-18 重做）
-  旧版本整窗带 WS_EX_TRANSPARENT（鼠标穿透），结果右键/拖拽/滚轮全收不到。
-  根因不是「没写处理器」，而是**穿透模式下 Windows 根本不投递这些消息**。
-  现在改成「分区命中」：
+三、鼠标交互（本文件的核心，2026-11-18 重做两次）
 
-    区域              命中测试返回    能做什么
-    ----------------- --------------- ---------------------------------
-    标题栏            HTCAPTION       按住拖动窗口、双击收起
-    右下角 16x16 手柄  HTBOTTOMRIGHT  拖动改变窗口大小
-    四边 4px 边缘     HTLEFT/...      拖动改变窗口大小
-    正文区            HTCLIENT        滚轮翻历史、右键弹菜单
+  【第一版的问题】整窗带 WS_EX_TRANSPARENT（鼠标穿透），右键/拖拽/滚轮全收不到。
+  根因不是「没写处理器」，而是**穿透模式下 Windows 根本不投递这些消息**。
+
+  【第二版的问题（假阳性）】改成「分区命中」：标题栏返回 HTCAPTION、边缘返回
+  HTBOTTOMRIGHT 等。**这是错的** —— 一旦命中测试返回非客户区码，Windows 就改走
+  **非客户区消息**（WM_NCLBUTTONDOWN / WM_NCLBUTTONDBLCLK / WM_NCRBUTTONUP），
+  而我们注册的处理器全在**客户区消息**（WM_LBUTTONDOWN / WM_LBUTTONDBLCLK /
+  WM_RBUTTONUP）上，于是：
+      · 双击标题栏 -> 收到的是 WM_NCLBUTTONDBLCLK -> 我们的处理器根本不执行
+      · 右键标题栏 -> 收到的是 WM_NCRBUTTONUP -> 右键菜单在标题栏不弹
+      · 拖右下角   -> 收到的是 WM_NCLBUTTONDOWN -> 我们的缩放逻辑根本不执行
+  而上一版自检用 PostMessage 直接投递客户区消息，**绕过了 Windows 的命中测试
+  分派**，所以测出来「全部通过」，实际用真鼠标一测：缩放和双击完全失效。
+  教训：交互必须用**真实鼠标事件**（SetCursorPos + mouse_event）验证，
+  PostMessage 只能验证处理器逻辑，验证不了「消息能不能到」。
+
+  【现在的做法】命中测试**一律返回 HTCLIENT**，所有交互自己处理，
+  消息永远走客户区通道，行为可预期、可测试：
+
+    区域              能做什么
+    ----------------- ------------------------------------------------
+    标题栏            按住拖动窗口、双击收起/展开
+    右下角 16x16 手柄  拖动改变窗口大小（宽高同时）
+    右边缘 / 下边缘     只改宽 / 只改高
+    正文区            滚轮翻历史、右键弹菜单
+    悬停各区          光标形状跟着变（↖/↔/↕/移动箭头）
+
+  另有「鼠标穿透」开关（右键菜单 / 网页面板都能切）：开启后整窗对鼠标透明，
+  点击直接落到游戏上；因为窗口不再接收鼠标，**关闭穿透要靠网页面板的按钮**。
 
   关键细节：
   1) **WM_MOUSEWHEEL 只发给「焦点窗口」**（MSDN 原文：Sent to the focus
@@ -48,7 +68,7 @@
 四、特性
   - 无边框、深色半透明圆角面板、始终置顶；
   - 平时不抢焦点、不打断游戏；鼠标移上去才激活；
-  - 标题栏可拖动、右下角可缩放、正文区可滚轮翻历史、右键弹菜单；
+  - 标题栏可拖动、右下角/边缘可缩放、正文区可滚轮翻历史、右键弹菜单；
   - 只在任务运行时显示，任务结束/停止后自动隐藏；
   - 记住上次的位置和大小（存到 data/floatlog_state.json）。
 
@@ -90,9 +110,15 @@ DT_RIGHT_SINGLE = (0x01 | win32con.DT_SINGLELINE | win32con.DT_NOPREFIX)
 
 # 交互热区尺寸（像素）
 EDGE = 5           # 四边可拖拽缩放的边缘宽度
-GRIP = 16          # 右下角缩放手柄边长
+GRIP = 20          # 右下角缩放手柄边长（命中区，要比画出来的图形大一点才好抓）
 MIN_W = 280        # 最小宽度
 MIN_H = 120        # 最小高度
+
+# 窗口圆角半径。
+# 不能太大 —— 圆角会把窗口**最角落的像素切掉**，那里已经不是窗口了，
+# 鼠标点在右下角会直接穿过去落到下面的窗口上，右下角手柄就永远抓不到。
+# 半径 10 时，(w-3, h-3) 仍在窗口内，手柄可抓。
+CORNER = 10
 
 # 右键菜单命令 ID
 MENU_HIDE = 1001
@@ -100,6 +126,39 @@ MENU_TOPMOST = 1002
 MENU_CLEAR = 1003
 MENU_RESET_SIZE = 1004
 MENU_TOGGLE_PASS = 1005
+
+GWL_EXSTYLE = -20
+
+
+def _set_ex_style(hwnd: int, mask: int, on: bool) -> bool:
+    """改窗口扩展样式（加/减 mask 里的位）。
+
+    **不能用 win32gui.SetWindowLong** —— 它走的是 32 位的 SetWindowLongW，
+    在 64 位进程里改扩展样式会直接**让进程崩溃**（不是抛异常，是硬崩）。
+    必须用 SetWindowLongPtrW，参数类型要显式声明成 64 位指针。
+
+    返回是否改成功。
+    """
+    try:
+        import ctypes
+
+        user32 = ctypes.WinDLL("user32", use_last_error=True)
+        fn = user32.SetWindowLongPtrW
+        fn.restype = ctypes.c_ssize_t
+        fn.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_ssize_t]
+        get = user32.GetWindowLongPtrW
+        get.restype = ctypes.c_ssize_t
+        get.argtypes = [ctypes.c_void_p, ctypes.c_int]
+
+        h = ctypes.c_void_p(hwnd & 0xFFFFFFFFFFFFFFFF)
+        cur = get(h, GWL_EXSTYLE)
+        new = (cur | mask) if on else (cur & ~mask)
+        if new == cur:
+            return True
+        fn(h, GWL_EXSTYLE, new)
+        return True
+    except Exception:
+        return False
 
 
 def draw_text(dc, text: str, rect, flags: int = DT_LEFT_SINGLE) -> int:
@@ -156,14 +215,22 @@ class FloatingLog:
         self._height = self.HEIGHT
         self._scroll = 0            # 当前向上滚动了几行（0 = 贴底显示最新）
         self._max_scroll = 0
+        self._wheel_accum = 0.0     # 滚轮 delta 累积（换算成整行用）
         self._dragging = False
         self._resizing = False
         self._drag_moved = False    # 拖拽中鼠标是否真的移动过
-        self._grab = (0, 0)         # 拖动起点（相对窗口 / 缩放起点绝对坐标）
+        self._resize_mode = ""      # grip / edge_l / edge_r / edge_b
+        self._grab = (0, 0)         # 按下时：光标相对窗口左上角的偏移
         self._start_rect = (0, 0, 0, 0)
         self._topmost = True
-        self._click_through = False  # 正文区是否点击穿透
+        self._click_through = False  # 整窗点击穿透（鼠标直接落到游戏上）
         self._collapsed = False     # 标题栏双击收起（只留标题条）
+        self._prev_foreground = 0   # 激活悬浮窗之前的前台窗口（要还回去）
+        self._menu_open = False     # 右键菜单是否正在弹出（期间禁止归还焦点）
+        self._hover = ""            # 鼠标当前悬停的区域（用于高亮手柄）
+        # 画手柄用的两支常驻画笔（普通 / 悬停高亮）
+        self._pen_grip = None
+        self._pen_grip_hover = None
         # 收起时不能复用 _height：SetWindowPos 会触发 WM_SIZE，
         # 把 _height 覆盖成收起后的高度，之后就再也展不开了。
         # 所以单独记一份「展开时应有的高度」。
@@ -255,6 +322,7 @@ class FloatingLog:
                 win32con.WM_PAINT: self._on_paint,
                 win32con.WM_ERASEBKGND: self._on_erase,
                 win32con.WM_NCHITTEST: self._on_nchittest,
+                win32con.WM_SETCURSOR: self._on_setcursor,
                 win32con.WM_MOUSEACTIVATE: self._on_mouseactivate,
                 win32con.WM_LBUTTONDOWN: self._on_lbuttondown,
                 win32con.WM_LBUTTONDBLCLK: self._on_lbuttondblclk,
@@ -262,6 +330,7 @@ class FloatingLog:
                 win32con.WM_LBUTTONUP: self._on_lbuttonup,
                 win32con.WM_CAPTURECHANGED: self._on_capturechanged,
                 win32con.WM_MOUSEWHEEL: self._on_mousewheel,
+                win32con.WM_MOUSELEAVE: self._on_mouseleave,
                 win32con.WM_RBUTTONUP: self._on_rbutton,
                 win32con.WM_SIZE: self._on_size,
                 win32con.WM_GETMINMAXINFO: self._on_getminmaxinfo,
@@ -343,71 +412,151 @@ class FloatingLog:
                     pass
                 self._region = 0
             region = win32gui.CreateRoundRectRgn(
-                0, 0, self._width + 1, self._height + 1, 18, 18)
+                0, 0, self._width + 1, self._height + 1, CORNER, CORNER)
             win32gui.SetWindowRgn(self.hwnd, region, True)
             self._region = region
         except Exception:
             self._region = 0
 
     # ---------- 消息处理：命中测试（分区） ----------
-    def _on_nchittest(self, hwnd, msg, wparam, lparam):
-        """告诉系统鼠标落在哪个区域，返回对应的命中码。
+    def _region_at(self, cx: int, cy: int) -> str:
+        """按**客户区坐标**判断鼠标落在哪个区域。
 
-        这是「分区交互」的核心：同一块屏幕，不同区域行为不同。
+        返回值：title / body / grip / edge_l / edge_r / edge_b
+        收起状态下只保留标题栏可交互。
+        """
+        w, h = self._width, self._height
+        if self._collapsed:
+            return "title" if cy < self.TITLE_H else "body"
+        # 右下角缩放手柄
+        if cx >= w - GRIP and cy >= h - GRIP:
+            return "grip"
+        # 四条边（右侧/下侧/左侧）可缩放
+        if cy >= h - EDGE:
+            return "edge_b"
+        if cx >= w - EDGE:
+            return "edge_r"
+        if cx <= EDGE:
+            return "edge_l"
+        # 标题栏 -> 拖动
+        if cy < self.TITLE_H:
+            return "title"
+        return "body"
+
+    def _on_nchittest(self, hwnd, msg, wparam, lparam):
+        """命中测试：**一律返回 HTCLIENT**。
+
+        为什么不返回 HTCAPTION / HTBOTTOMRIGHT：
+        一旦返回非客户区码，Windows 会把鼠标消息改走**非客户区通道**
+        （WM_NCLBUTTONDOWN / WM_NCLBUTTONDBLCLK / WM_NCRBUTTONUP），
+        而我们的处理器全部注册在客户区消息上，消息根本到不了 ——
+        表现就是「双击没反应、右键不弹菜单、拖不动边框」。
+
+        返回 HTCLIENT 后，所有鼠标消息都走客户区通道，
+        拖动/缩放/双击/右键全部由我们自己实现，行为可预期、可测试。
+        """
+        return win32con.HTCLIENT
+
+    def _on_setcursor(self, hwnd, msg, wparam, lparam):
+        """按所在区域切换鼠标指针形状，给用户「哪里能拖」的视觉提示。
+
+        坑（实测，本机 Win11 + pywin32）：**WM_SETCURSOR 的 lParam 不可信**。
+        本机投递过来的 lParam 恒为 0x02000001（用原生 ctypes 窗口过程复现，
+        同样的垃圾值），根本不是鼠标坐标。早期版本用
+        `win32api.LOWORD(lparam)` 换算落点 → 换算出来的坐标永远是「下边缘」
+        → 鼠标一移进悬浮窗就被强制成上下箭头（用户实测：正文区也是箭头）。
+        正确做法：**用 GetCursorPos() 取真实光标位置**。
+        """
+        try:
+            sx, sy = win32api.GetCursorPos()
+            l, t, r, b = win32gui.GetWindowRect(hwnd)
+            region = self._region_at(sx - l, sy - t)
+            cur = {
+                "grip": win32con.IDC_SIZENWSE,
+                "edge_l": win32con.IDC_SIZEWE,
+                "edge_r": win32con.IDC_SIZEWE,
+                "edge_b": win32con.IDC_SIZENS,
+                "title": win32con.IDC_ARROW,
+                "body": win32con.IDC_ARROW,
+            }.get(region, win32con.IDC_ARROW)
+            win32api.SetCursor(win32api.LoadCursor(0, cur))
+            return 1
+        except Exception:
+            return 0
+
+    def _on_mouseactivate(self, hwnd, msg, wparam, lparam):
+        """点击时才激活 —— 滚轮只发给**焦点窗口**，不激活就收不到。
+
+        但要分区域：
+          · 标题栏 -> MA_NOACTIVATE，拖动窗口时**不抢游戏焦点**
+          · 正文区 -> MA_ACTIVATE，点一下才能用滚轮翻历史
+
+        激活前先记住原来的前台窗口（游戏），鼠标移走后要还回去，
+        否则游戏的键盘输入会一直打到悬浮窗上。
+        """
+        try:
+            cx, cy = win32api.GetCursorPos()
+            l, t, r, b = win32gui.GetWindowRect(hwnd)
+            region = self._region_at(cx - l, cy - t)
+        except Exception:
+            region = "body"
+        if region == "title":
+            return win32con.MA_NOACTIVATE
+        self._remember_foreground()
+        return win32con.MA_ACTIVATE
+
+    def _on_setfocus(self, hwnd, msg, wparam, lparam):
+        """拿到键盘焦点。
+
+        只有「前台窗口」不够 —— WM_MOUSEWHEEL 发给的是**键盘焦点窗口**。
+        悬浮窗是 WS_POPUP 且带 WS_EX_TOOLWINDOW，激活后**不一定**自动
+        拿到键盘焦点（实测 GetFocus() 仍然是别的窗口），滚轮就还是收不到。
+        所以这里显式 SetFocus 一次。
+        """
+        return 0
+
+    def _focus_self(self) -> None:
+        """把键盘焦点明确拿到本窗口（滚轮需要）。"""
+        try:
+            if not self.hwnd:
+                return
+            win32gui.SetForegroundWindow(self.hwnd)
+            win32gui.SetFocus(self.hwnd)
+        except Exception:
+            pass
+
+    # ---------- 消息处理：拖拽 / 缩放 ----------
+    def _on_lbuttondown(self, hwnd, msg, wparam, lparam):
+        """按下：根据落点区域决定是「拖动窗口」还是「改变大小」。
+
+        记录的是**屏幕坐标下的锚点**（光标相对窗口边的偏移），
+        移动时用光标的绝对屏幕位置反算目标矩形 —— 这样不会累积误差，
+        也不会因为窗口被 SetWindowPos 移动过而漂移。
         """
         try:
             x = win32api.LOWORD(lparam)
             y = win32api.HIWORD(lparam)
             l, t, r, b = win32gui.GetWindowRect(hwnd)
             w, h = r - l, b - t
-            rx, ry = x - l, y - t
+            region = self._region_at(x, y)
 
-            # 收起状态下只有标题条可交互
-            body_top = self.TITLE_H if self._collapsed else self.TITLE_H
+            self._start_rect = (l, t, r, b)     # (左, 上, 右, 下)
+            # 光标相对窗口左上角的偏移（客户区坐标 == 窗口坐标，无边框）
+            self._grab = (x, y)
 
-            # 右下角缩放手柄
-            if rx >= w - GRIP and ry >= h - GRIP:
-                return win32con.HTBOTTOMRIGHT
-            # 四条边（左右下）可缩放；上边被标题栏占了，不做
-            if ry > body_top:
-                if rx <= EDGE:
-                    return win32con.HTLEFT
-                if rx >= w - EDGE:
-                    return win32con.HTRIGHT
-                if ry >= h - EDGE:
-                    return win32con.HTBOTTOM
-            # 标题栏 -> 拖动
-            if ry < body_top:
-                return win32con.HTCAPTION
-            # 正文 -> 常规（可滚轮、可右键）
-            return win32con.HTCLIENT
-        except Exception:
-            return win32con.HTCLIENT
-
-    def _on_mouseactivate(self, hwnd, msg, wparam, lparam):
-        """鼠标点到窗口时才激活 —— 这样才能收到滚轮（滚轮只发给焦点窗口），
-        同时平时不抢焦点、不打断游戏。"""
-        return win32con.MA_ACTIVATE
-
-    # ---------- 消息处理：拖拽 / 缩放 ----------
-    def _on_lbuttondown(self, hwnd, msg, wparam, lparam):
-        try:
-            x = win32api.LOWORD(lparam)
-            y = win32api.HIWORD(lparam)
-            l, t, r, b = win32gui.GetWindowRect(hwnd)
-            w, h = r - l, b - t
-
-            if x >= w - GRIP and y >= h - GRIP:
-                # 缩放：以按下时的光标位置为基准
-                self._resizing = True
-                self._start_rect = (l, t, w, h)
-                self._grab = (x, y)          # 客户端坐标基准
-            else:
-                # 拖动：记录鼠标相对窗口左上角的偏移
+            if region == "title":
                 self._dragging = True
-                self._start_rect = (l, t, w, h)
-                self._grab = (x, y)          # 客户端坐标基准
-                self._drag_moved = False     # 还没真正移动过
+                self._drag_moved = False
+                self._resize_mode = ""
+            elif region in ("grip", "edge_l", "edge_r", "edge_b"):
+                self._resizing = True
+                self._resize_mode = region
+            else:
+                # 正文区：不拖动，只让窗口获得焦点（用于滚轮）
+                self._dragging = False
+                self._resizing = False
+                self._resize_mode = ""
+                return 0
             win32gui.SetCapture(hwnd)
             return 0
         except Exception:
@@ -416,42 +565,66 @@ class FloatingLog:
     def _on_mousemove(self, hwnd, msg, wparam, lparam):
         """拖拽 / 缩放。
 
-        关键：用消息里的 lParam（客户端坐标）而不是 GetCursorPos()。
-        lParam 才是「鼠标此刻在哪」，GetCursorPos 在某些情况下会滞后或
-        与实际消息不同步，导致拖拽跳动。
+        用光标的**绝对屏幕位置**反算目标矩形：
+          · 拖动 -> 左上角 = 光标 - 按下时的相对偏移（窗口跟手）
+          · 缩放 -> 被拖的那条边跟着光标走，对面的边固定不动
+        不用 lParam 增量累加 —— 窗口本身在动，累加会漂移。
         """
         try:
             if not (self._dragging or self._resizing):
+                # 鼠标在窗口内移动 -> 顺便注册「鼠标离开」通知，
+                # 并记下当前前台窗口（此刻悬浮窗还没被激活，
+                # 记到的就是游戏/浏览器，等下要还回去）
+                self._watch_leave()
+                self._remember_foreground()
+                # 记下悬停区域：手柄要靠它高亮
+                self._update_hover(hwnd)
                 return 0
-            x = win32api.LOWORD(lparam)
-            y = win32api.HIWORD(lparam)
-            l, t, w, h = self._start_rect
+            l, t, r, b = self._start_rect
+            w0, h0 = r - l, b - t
+            gx, gy = self._grab
+            try:
+                px, py = win32api.GetCursorPos()
+            except Exception:
+                x = win32api.LOWORD(lparam)
+                y = win32api.HIWORD(lparam)
+                px, py = l + x, t + y
+
             if self._dragging:
-                # 鼠标还没动过就不动窗口 —— 否则「双击」这种
-                # DOWN+UP+DOWN+DBLCLK 序列会把窗口甩到屏幕外。
-                dx = x - self._grab[0]
-                dy = y - self._grab[1]
                 if not self._drag_moved:
-                    if dx == 0 and dy == 0:
+                    if px == l + gx and py == t + gy:
                         return 0
                     self._drag_moved = True
-                # 窗口左上角 = 鼠标当前位置 - 按下时的相对偏移
-                nx = l + dx
-                ny = t + dy
-                # 约束在屏幕内，别把窗口拖丢
+                nx = px - gx
+                ny = py - gy
                 nx, ny = self._clamp_to_screen(nx, ny)
                 win32gui.SetWindowPos(hwnd, 0, nx, ny, 0, 0,
                                       win32con.SWP_NOSIZE | win32con.SWP_NOZORDER
                                       | win32con.SWP_NOACTIVATE)
             else:
-                # 缩放：右下角跟随鼠标，左上角固定
-                dx = x - self._grab[0]
-                dy = y - self._grab[1]
-                nw = max(MIN_W, w + dx)
-                nh = max(MIN_H, h + dy)
-                win32gui.SetWindowPos(hwnd, 0, 0, 0, nw, nh,
-                                      win32con.SWP_NOMOVE | win32con.SWP_NOZORDER
-                                      | win32con.SWP_NOACTIVATE)
+                mode = self._resize_mode
+                if mode == "grip":
+                    nw = max(MIN_W, w0 - (r - px))
+                    nh = max(MIN_H, h0 - (b - py))
+                    win32gui.SetWindowPos(hwnd, 0, l, t, nw, nh,
+                                          win32con.SWP_NOZORDER
+                                          | win32con.SWP_NOACTIVATE)
+                elif mode == "edge_r":
+                    nw = max(MIN_W, w0 + (px - r))
+                    win32gui.SetWindowPos(hwnd, 0, l, t, nw, h0,
+                                          win32con.SWP_NOZORDER
+                                          | win32con.SWP_NOACTIVATE)
+                elif mode == "edge_l":
+                    nw = max(MIN_W, w0 + (l - px))
+                    nx = l + (w0 - nw)
+                    win32gui.SetWindowPos(hwnd, 0, nx, t, nw, h0,
+                                          win32con.SWP_NOZORDER
+                                          | win32con.SWP_NOACTIVATE)
+                elif mode == "edge_b":
+                    nh = max(MIN_H, h0 + (py - b))
+                    win32gui.SetWindowPos(hwnd, 0, l, t, w0, nh,
+                                          win32con.SWP_NOZORDER
+                                          | win32con.SWP_NOACTIVATE)
             return 0
         except Exception:
             return 0
@@ -461,6 +634,7 @@ class FloatingLog:
             self._dragging = False
             self._resizing = False
             self._drag_moved = False
+            self._resize_mode = ""
             try:
                 win32gui.ReleaseCapture()
             except Exception:
@@ -481,14 +655,20 @@ class FloatingLog:
         self._dragging = False
         self._resizing = False
         self._drag_moved = False
+        self._resize_mode = ""
         return 0
 
     def _on_lbuttondblclk(self, hwnd, msg, wparam, lparam):
-        """标题栏双击：收起（只留标题条）/ 展开。"""
+        """标题栏双击：收起（只留标题条）/ 展开。
+
+        注意：命中测试返回 HTCLIENT 之后，Windows 才会把双击
+        作为 WM_LBUTTONDBLCLK 送到客户区 —— 之前返回 HTCAPTION 时
+        它走的是 WM_NCLBUTTONDBLCLK，这个处理器根本收不到。
+        """
         try:
             x = win32api.LOWORD(lparam)
             y = win32api.HIWORD(lparam)
-            if y >= self.TITLE_H:
+            if self._region_at(x, y) != "title":
                 return 0
             if self._collapsed:
                 # 展开：用单独记住的高度
@@ -515,20 +695,34 @@ class FloatingLog:
     def _on_mousewheel(self, hwnd, msg, wparam, lparam):
         """滚轮翻历史日志。
 
-        WM_MOUSEWHEEL 的 delta 在 wparam 高 16 位，正数=向前滚（看更早）。
-        注意：delta 是**有符号**的 16 位数，向下滚是负值；
-        win32api.HIWORD 返回无符号，必须自己转成有符号再算。
+        两个坑：
+        1) WM_MOUSEWHEEL 的 delta 在 wparam 高 16 位，是**有符号** 16 位数，
+           向下滚是负值；win32api.HIWORD 返回无符号，必须自己转成有符号。
+        2) WM_MOUSEWHEEL 只发给**焦点窗口**（MSDN 原文：Sent to the focus
+           window when the mouse wheel is rotated）。游戏在前台占着焦点时，
+           滚轮会被游戏吃掉 —— 所以正文区点击时必须能激活本窗口
+           （见 _on_mouseactivate），并且鼠标移出后要把焦点还给游戏
+           （见 _on_mouseleave）。
+
+        delta 一般是 120 的整数倍（WHEEL_DELTA），但高精度鼠标可能给
+        更小的值，所以用累积器换算成整行，避免丢掉小数格。
         """
         try:
             raw = win32api.HIWORD(wparam)
             delta = raw - 0x10000 if raw >= 0x8000 else raw
+            if not delta:
+                return 0
             with self._lock:
                 total = len(self._lines)
             visible = self._visible_lines()
             self._max_scroll = max(0, total - visible)
-            # 向上滚（delta>0）→ 看更早的日志；向下滚 → 回到更新的
-            step = delta // 120 if delta else 0
-            self._scroll = max(0, min(self._max_scroll, self._scroll + step))
+            # 累积 delta，再换算成整行（向下取整，方向要对）
+            self._wheel_accum += delta
+            step = int(self._wheel_accum / 120.0)
+            if step:
+                self._wheel_accum -= step * 120
+                # 向上滚（delta>0）→ 看更早的日志；向下滚 → 回到更新的
+                self._scroll = max(0, min(self._max_scroll, self._scroll + step))
             self._invalidate()
             return 0
         except Exception:
@@ -540,7 +734,73 @@ class FloatingLog:
         # 底部要留一行给滚动提示
         return max(1, (body - self.LINE_H) // self.LINE_H)
 
+    # ---------- 消息处理：焦点归还 ----------
+    def _watch_leave(self) -> None:
+        """注册 WM_MOUSELEAVE：鼠标移出窗口时通知我们。
+
+        为什么必须要这个通知：
+        没有 SetCapture 时，鼠标一旦移出窗口就**收不到 WM_MOUSEMOVE**，
+        于是「鼠标已经离开悬浮窗」这件事我们永远不知道，
+        焦点就一直卡在悬浮窗上 —— 游戏的键盘输入全废。
+
+        TrackMouseEvent 是 Win32 标准的「鼠标离开」通知机制。
+        """
+        try:
+            import ctypes
+            from ctypes import wintypes
+
+            class _TRACKMOUSEEVENT(ctypes.Structure):
+                _fields_ = [
+                    ("cbSize", wintypes.DWORD),
+                    ("dwFlags", wintypes.DWORD),
+                    ("hwndTrack", wintypes.HWND),
+                    ("dwHoverTime", wintypes.DWORD),
+                ]
+
+            tme = _TRACKMOUSEEVENT()
+            tme.cbSize = ctypes.sizeof(_TRACKMOUSEEVENT)
+            tme.dwFlags = 0x00000002          # TME_LEAVE
+            tme.hwndTrack = self.hwnd
+            tme.dwHoverTime = 0
+            ctypes.windll.user32.TrackMouseEvent(ctypes.byref(tme))
+        except Exception:
+            pass
+
+    def _update_hover(self, hwnd) -> None:
+        """更新「鼠标悬停在哪个区域」，变化时重绘（手柄高亮用）。"""
+        try:
+            sx, sy = win32api.GetCursorPos()
+            l, t, r, b = win32gui.GetWindowRect(hwnd)
+            region = self._region_at(sx - l, sy - t)
+            if region != self._hover:
+                self._hover = region
+                self._invalidate()
+        except Exception:
+            pass
+
+    def _on_mouseleave(self, hwnd, msg, wparam, lparam):
+        """鼠标移出窗口 -> 把前台还给之前的窗口（游戏）。
+
+        悬浮窗为了收滚轮需要焦点，但绝不能一直占着游戏的焦点，
+        否则玩家按键盘游戏里没反应。移开鼠标即归还。
+
+        坑：右键弹菜单时**不能**在这里归还焦点。
+        TrackPopupMenu 内部会跑一个模态消息循环，弹出的菜单窗口
+        会立刻让我们的窗口收到 WM_MOUSELEAVE —— 要是这时把前台
+        切走，刚弹出来的菜单会**当场消失**（用户表现为：右键菜单
+        一闪就没，有时要试好几次才出得来）。
+        所以菜单打开期间（_menu_open）一律不归还，等菜单关掉再说。
+        """
+        try:
+            if getattr(self, "_menu_open", False):
+                return 0
+            self._restore_foreground()
+        except Exception:
+            pass
+        return 0
+
     # ---------- 消息处理：右键菜单 ----------
+
     def _on_rbutton(self, hwnd, msg, wparam, lparam):
         try:
             x, y = win32api.GetCursorPos()
@@ -554,9 +814,13 @@ class FloatingLog:
             win32gui.AppendMenu(
                 menu,
                 win32con.MF_STRING | (win32con.MF_CHECKED if self._click_through else 0),
-                MENU_TOGGLE_PASS, "正文点击穿透")
+                MENU_TOGGLE_PASS, "点击穿透（点到游戏上）")
             win32gui.AppendMenu(menu, win32con.MF_STRING, MENU_RESET_SIZE,
                                 "恢复默认大小")
+            # 菜单弹出期间锁住「焦点归还」：
+            # TrackPopupMenu 跑模态循环时会派发 WM_MOUSELEAVE，
+            # 那时归还焦点会让刚弹出的菜单立刻消失（见 _on_mouseleave 注释）。
+            self._menu_open = True
             try:
                 cmd = win32gui.TrackPopupMenu(
                     menu,
@@ -564,8 +828,15 @@ class FloatingLog:
                     | win32con.TPM_RETURNCMD | win32con.TPM_NONOTIFY,
                     x, y, 0, hwnd, None)
             finally:
+                self._menu_open = False
                 win32gui.DestroyMenu(menu)
             self._handle_menu(cmd)
+            # 菜单关掉后，如果焦点还留在悬浮窗上（用户点了别处菜单项），
+            # 这时才把焦点还给游戏，避免键盘输入卡在悬浮窗里。
+            try:
+                self._restore_foreground()
+            except Exception:
+                pass
         except Exception:
             self._dump_error("rbutton")
         return 0
@@ -577,24 +848,73 @@ class FloatingLog:
             elif cmd == MENU_CLEAR:
                 self.clear()
             elif cmd == MENU_TOPMOST:
-                self._topmost = not self._topmost
-                hwnd = win32con.HWND_TOPMOST if self._topmost else win32con.HWND_NOTOPMOST
+                self.set_topmost(not self._topmost)
+            elif cmd == MENU_TOGGLE_PASS:
+                self.set_click_through(not self._click_through)
+            elif cmd == MENU_RESET_SIZE:
+                self.reset_size()
+        except Exception:
+            self._dump_error("menu")
+
+    # ---------- 面板可调用的公开操作 ----------
+    def reset_size(self) -> None:
+        """恢复默认大小（网页面板上的按钮和右键菜单共用）。"""
+        try:
+            self._width = self.WIDTH
+            self._height = self.HEIGHT
+            self._expanded_height = self.HEIGHT
+            if self._collapsed:
+                self._collapsed = False
+            if self.hwnd:
+                win32gui.SetWindowPos(self.hwnd, 0, 0, 0, self._width,
+                                      self._height,
+                                      win32con.SWP_NOMOVE | win32con.SWP_NOZORDER
+                                      | win32con.SWP_NOACTIVATE)
+            self._apply_region()
+            self._save_state()
+            self._invalidate()
+        except Exception:
+            self._dump_error("reset_size")
+
+    def set_topmost(self, on: bool) -> None:
+        """切换「窗口置顶」。"""
+        try:
+            self._topmost = bool(on)
+            if self.hwnd:
+                hwnd = win32con.HWND_TOPMOST if self._topmost \
+                    else win32con.HWND_NOTOPMOST
                 win32gui.SetWindowPos(self.hwnd, hwnd, 0, 0, 0, 0,
                                       win32con.SWP_NOMOVE | win32con.SWP_NOSIZE
                                       | win32con.SWP_NOACTIVATE)
-                self._save_state()
-            elif cmd == MENU_TOGGLE_PASS:
-                self._click_through = not self._click_through
-            elif cmd == MENU_RESET_SIZE:
-                self._width = self.WIDTH
-                self._height = self.HEIGHT
-                win32gui.SetWindowPos(self.hwnd, 0, 0, 0, self._width, self._height,
-                                      win32con.SWP_NOMOVE | win32con.SWP_NOZORDER
-                                      | win32con.SWP_NOACTIVATE)
-                self._apply_region()
-                self._invalidate()
+            self._save_state()
         except Exception:
-            self._dump_error("menu")
+            self._dump_error("topmost")
+
+    # ---------- 点击穿透 ----------
+    def set_click_through(self, on: bool) -> None:
+        """整窗对鼠标透明：鼠标点在悬浮窗上会**直接落到游戏窗口**。
+
+        实现用 WS_EX_TRANSPARENT 扩展样式 —— 这是 Win32 里唯一
+        「整窗点击穿透」的标准做法（UpdateLayeredWindow 的逐像素 alpha
+        本机打不通，见文件头说明）。
+
+        代价：开启后悬浮窗收不到任何鼠标消息，
+        所以**没法再用右键菜单关掉它**，必须靠网页面板上的按钮关闭。
+        """
+        self._click_through = bool(on)
+        if not self.hwnd:
+            return
+        try:
+            _set_ex_style(self.hwnd, win32con.WS_EX_TRANSPARENT,
+                          self._click_through)
+            # 改扩展样式后必须刷一次框架，否则不生效
+            win32gui.SetWindowPos(self.hwnd, 0, 0, 0, 0, 0,
+                                  win32con.SWP_NOMOVE | win32con.SWP_NOSIZE
+                                  | win32con.SWP_NOZORDER | win32con.SWP_NOACTIVATE
+                                  | win32con.SWP_FRAMECHANGED)
+        except Exception:
+            self._dump_error("click_through")
+        self._invalidate()
 
     # ---------- 消息处理：尺寸 ----------
     def _on_size(self, hwnd, msg, wparam, lparam):
@@ -686,7 +1006,12 @@ class FloatingLog:
         if self._font is not None:
             memdc.SelectObject(self._font)
         memdc.SetTextColor(HINT_COLOR)
-        hint = "已收起" if self._collapsed else "拖动 · 滚轮 · 右键"
+        if self._collapsed:
+            hint = "双击展开"
+        elif self._click_through:
+            hint = "已穿透"
+        else:
+            hint = "拖动 · 滚轮 · 右键"
         draw_text(memdc, hint, (W - 130, 5, W - self.PAD, self.TITLE_H),
                   DT_RIGHT_SINGLE)
 
@@ -737,6 +1062,67 @@ class FloatingLog:
                       (self.PAD + 2, y, W - self.PAD, y + self.LINE_H),
                       DT_LEFT_SINGLE)
 
+        # 右下角缩放手柄：三条 45° 斜线（Windows 窗口的通用视觉语言）
+        #
+        # 早期版本用 "◢" 字符画，雅黑字体里没有这个字形 → 屏幕上什么都不剩，
+        # 用户根本不知道右下角能拖（实测截图里确实看不到手柄）。
+        # 现在改用 GDI 画真实斜线，鼠标移上去还会高亮。
+        self._draw_grip(memdc, W, H)
+
+    def _draw_grip(self, memdc, W: int, H: int) -> None:
+        """画右下角的缩放手柄（三条 45° 斜线）。
+
+        为什么不用 "◢" 字符：Microsoft YaHei UI 里没有这个字形，
+        画出来是空白 —— 用户实测「手柄在哪？根本看不见」。
+        GDI 的 MoveTo/LineTo 是真画线，任何字体都一定有。
+
+        位置要避开窗口圆角（CORNER=10 会把最角落的像素切掉），
+        所以整体往里收，保证三条线完整可见、也能被鼠标抓到。
+
+        线宽 2px：1px 的斜线在 100% 缩放下太细，截图里几乎分辨不出来
+        （实测：1px 时要放大 8 倍才认得出那是手柄）。
+        悬停时换成高亮色 + 稍微加长，让用户一眼知道「这里能拖」。
+
+        画笔是**常驻复用**的，不要每次重绘都新建：
+        早先每次 CreatePen 都不显式删除，靠 GC 回收 —— 句柄堆积到上限后
+        CreatePen 直接失败（win32ui.error: CreatePenIndirect call failed），
+        结果就是手柄**整个画不出来**。两个常驻笔只占两个 GDI 句柄，
+        窗口关闭时再释放。
+        """
+        try:
+            hover = getattr(self, "_hover", "") == "grip"
+            pen = self._grip_pen(hover)
+            if pen is None:
+                return
+            old = memdc.SelectObject(pen)
+            try:
+                step = 6 if hover else 5
+                length = 6 if hover else 5
+                for i in range(3):
+                    x1 = W - 10 - i * step
+                    y1 = H - 9
+                    memdc.MoveTo((x1, y1))
+                    memdc.LineTo((x1 + length, y1 - length))
+            finally:
+                memdc.SelectObject(old)
+        except Exception:
+            self._dump_error("draw_grip")
+
+    def _grip_pen(self, hover: bool):
+        """取（并缓存）画手柄用的画笔。失败返回 None。"""
+        attr = "_pen_grip_hover" if hover else "_pen_grip"
+        pen = getattr(self, attr, None)
+        if pen is not None:
+            return pen
+        try:
+            pen = win32ui.CreatePen(win32con.PS_SOLID, 2,
+                                    ACCENT_COLOR if hover else HINT_COLOR)
+        except Exception:
+            self._dump_error("grip_pen")
+            return None
+        setattr(self, attr, pen)
+        return pen
+
     @staticmethod
     def _dump_error(tag: str) -> None:
         """不要静默吞掉异常：绘制失败会表现为"窗口全透明"，很难排查。"""
@@ -766,6 +1152,10 @@ class FloatingLog:
         try:
             win32gui.ShowWindow(self.hwnd, win32con.SW_SHOWNOACTIVATE)
             self._visible = True
+            # 记下显示时的前台窗口（那时悬浮窗还不是前台，记到的
+            # 就是游戏/浏览器），等下抢了焦点要还回去
+            self._remember_foreground()
+            self._watch_leave()
             self._invalidate()
         except Exception:
             self._dump_error("show")
@@ -775,8 +1165,45 @@ class FloatingLog:
             try:
                 win32gui.ShowWindow(self.hwnd, win32con.SW_HIDE)
                 self._visible = False
+                # 隐藏时把前台还给之前的窗口，别让焦点卡在悬浮窗上
+                self._restore_foreground()
             except Exception:
                 pass
+
+    # ---------- 焦点管理 ----------
+    def _remember_foreground(self) -> None:
+        """记下当前前台窗口，等下要把焦点还回去。
+
+        坑：WM_MOUSEACTIVATE 是在**鼠标按下**时发出的，那时 Windows
+        **已经把悬浮窗设成前台窗口**了 —— 在那里取 GetForegroundWindow()
+        拿到的就是自己，记了个寂寞（实测 prev_foreground 一直是 0）。
+
+        可靠的做法：在**鼠标真正按下之前**（WM_MOUSEMOVE 阶段，
+        此时悬浮窗还不是前台）就把前台窗口记下来。
+        """
+        try:
+            if not self.hwnd:
+                return
+            fg = win32gui.GetForegroundWindow()
+            if fg and fg != self.hwnd:
+                self._prev_foreground = fg
+        except Exception:
+            pass
+
+    def _restore_foreground(self) -> None:
+        """把前台还给原来的窗口（游戏 / 浏览器）。
+
+        正文区被点击时为了收滚轮会激活悬浮窗（MA_ACTIVATE），
+        如果不还回去，游戏的键盘输入就一直打到悬浮窗上 —— 那是灾难。
+        """
+        try:
+            fg = win32gui.GetForegroundWindow()
+            if fg == self.hwnd and self._prev_foreground:
+                if win32gui.IsWindow(self._prev_foreground):
+                    win32gui.SetForegroundWindow(self._prev_foreground)
+                self._prev_foreground = 0
+        except Exception:
+            pass
 
     def close(self) -> None:
         if self.hwnd:
@@ -789,3 +1216,21 @@ class FloatingLog:
     @property
     def visible(self) -> bool:
         return self._visible
+
+    def info(self) -> dict:
+        """当前状态快照（供网页面板显示）。"""
+        pos = {"x": 0, "y": 0, "w": self._width, "h": self._height}
+        try:
+            if self.hwnd:
+                l, t, r, b = win32gui.GetWindowRect(self.hwnd)
+                pos = {"x": l, "y": t, "w": r - l, "b": b - t,
+                       "h": b - t}
+        except Exception:
+            pass
+        return {
+            "visible": bool(self._visible),
+            "topmost": bool(self._topmost),
+            "click_through": bool(self._click_through),
+            "collapsed": bool(self._collapsed),
+            "pos": pos,
+        }

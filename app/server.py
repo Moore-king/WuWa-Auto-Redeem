@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import threading
+import time
 import traceback
 from collections import deque
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
@@ -18,17 +19,16 @@ from .config import config
 from .codes import codebook
 from .core import LogLevel, Redeemer, snapshot
 from .daily import daily_limiter
+from .blocked import blocked_state
 
 try:  # 悬浮日志窗依赖 pywin32，缺了就降级（不影响主功能）
     from .floatlog import FloatingLog
 except Exception:  # pragma: no cover
     FloatingLog = None
 
-from .paths import ROOT, capture_out_dir, gui_dir, templates_dir
-
-GUI_DIR = gui_dir()
-CAPTURE_DIR = capture_out_dir()    # 可写：截图落盘
-TEMPLATE_DIR = templates_dir()      # 只读：模板（可能是打包内置的那份）
+ROOT = Path(__file__).resolve().parent.parent
+GUI_DIR = ROOT / "app" / "gui"
+CAPTURE_DIR = ROOT / "assets" / "templates"
 
 MAX_LOG = 400
 
@@ -47,6 +47,8 @@ class AppState:
         # 悬浮日志窗（阶段二）：与网页日志同源，游戏在前台也能看到进度
         self._float = None
         self._float_ok = FloatingLog is not None
+        # 真后台能力诊断缓存（5 秒 TTL，避免每次轮询都抓一次图）
+        self._cap_diag: dict | None = None
 
     # ---------- 批次统计（供界面四个框显示） ----------
     def begin_batch(self, n: int) -> None:
@@ -106,6 +108,22 @@ class AppState:
         except Exception:
             self._float_ok = False
 
+    def _ensure_float(self):
+        """拿到（必要时创建）悬浮窗实例，失败返回 None。"""
+        if not self._float_ok or FloatingLog is None:
+            return None
+        if self._float is None:
+            try:
+                self._float = FloatingLog()
+                if not self._float.start():
+                    self._float_ok = False
+                    return None
+                self._float.clear()
+            except Exception:
+                self._float_ok = False
+                return None
+        return self._float
+
     def _float_show(self, force: bool = False) -> None:
         """任务开始时弹出悬浮窗（force=True 时忽略配置强制显示）。"""
         if not self._float_ok or FloatingLog is None:
@@ -113,13 +131,10 @@ class AppState:
         if not force and not bool(config.get("ui.floating_log", True)):
             return
         try:
-            if self._float is None:
-                self._float = FloatingLog()
-                if not self._float.start():
-                    self._float_ok = False
-                    return
-                self._float.clear()
-            self._float.show()
+            fl = self._ensure_float()
+            if fl is None:
+                return
+            fl.show()
         except Exception:
             self._float_ok = False
 
@@ -136,19 +151,57 @@ class AppState:
         if not self._float_ok or FloatingLog is None:
             return False
         try:
-            if self._float is None:
-                self._float = FloatingLog()
-                if not self._float.start():
-                    self._float_ok = False
-                    return False
-            if self._float.visible:
-                self._float.hide()
+            fl = self._ensure_float()
+            if fl is None:
+                return False
+            if fl.visible:
+                fl.hide()
             else:
-                self._float.show()
-            return self._float.visible
+                fl.show()
+            return fl.visible
         except Exception:
             self._float_ok = False
             return False
+
+    def _capture_diag(self) -> dict:
+        """采集「真后台能力」诊断：权限、窗口、能否抓到干净画面。
+
+        这是最关键的健康指标：之前「截图截到工具自己」的根因就是
+        游戏以管理员运行、工具不是，导致 PrintWindow 被 UIPI 拦掉，
+        程序却静默回退到抓屏，抓到了压在前面的界面。
+        现在这个诊断直接告诉用户「能不能用」。
+        """
+        now = time.time()
+        if self._cap_diag and now - self._cap_diag["ts"] < 5.0:
+            return self._cap_diag
+        info: dict = {"ts": now}
+        try:
+            from . import winctrl
+            kw = str(config.get("window.title_keyword", "鸣潮"))
+            win = winctrl.find_window(kw)
+            info["elevated"] = winctrl.is_elevated()
+            info["game_found"] = win is not None
+            info["game_elevated"] = None
+            info["method"] = "none"
+            info["reason"] = ""
+            info["ok"] = False
+            if win is None:
+                info["reason"] = f"未找到标题含「{kw}」的游戏窗口"
+            elif winctrl.is_minimized(win.hwnd):
+                info["reason"] = "游戏窗口已最小化"
+            else:
+                info["game_elevated"] = winctrl.is_process_elevated(
+                    winctrl._pid_of(win.hwnd))
+                img = winctrl.capture_window(win.hwnd)
+                info["method"] = getattr(winctrl, "LAST_CAPTURE_METHOD", "none")
+                info["reason"] = getattr(winctrl, "LAST_CAPTURE_REASON", "")
+                info["ok"] = img is not None
+                if img is not None:
+                    info["size"] = f"{img.shape[1]}x{img.shape[0]}"
+        except Exception as e:
+            info["reason"] = f"诊断异常：{e}"
+        self._cap_diag = info
+        return info
 
     def log_snapshot(self, since: int = 0) -> Dict[str, Any]:
         limit = int(config.get("redeem.daily_limit", 15) or 0)
@@ -160,17 +213,43 @@ class AppState:
                 "logs": items,
                 "stats": {k: self.session[k] for k in ("success", "failed", "skipped")},
                 "pending": self.session["pending"],
-                # 每日额度：跨程序重启保留，只有兑换成功才计入
+                # 每日额度：跨程序重启保留，每提交一次兑换 +1（成功失败都算）
+                # ⚠️ 按**服务器日**统计（[04:00, 次日04:00)），不是自然日 ——
+                #    游戏服务器每天 04:00 重置「今日尝试次数」。
                 "daily_used": daily_limiter.count(),
                 "daily_limit": limit,
                 "daily_remaining": daily_limiter.remaining(limit),
+                "daily_day": daily_limiter.today(),
+                "daily_reset_at": daily_limiter.reset_at().isoformat(
+                    timespec="seconds"),
+                # 撞到游戏限流（今日尝试次数用完）→ 界面显示醒目提示条
+                "blocked": self.blocked,
+                "blocked_remaining": self.blocked_remaining,
                 "interval": float(config.get("redeem.interval_between_codes", 5.0) or 5.0),
                 "background": bool(config.get("window.background_mode", False)),
                 "input_method": "post",
                 "float_visible": bool(self._float.visible) if self._float else False,
                 "float_available": self._float_ok,
+                # 真后台能力诊断：能否抓到干净的游戏画面
+                "capture": self._capture_diag(),
                 "last_id": self._seq,
+                # 版本号：侧边栏和「关于」区块都从这里取（唯一来源 app/version.py）
+                "version": VERSION_DISPLAY,
             }
+
+    def version_info(self) -> Dict[str, Any]:
+        """版本 / 作者 / 联系方式 —— 给界面「关于」区块用。"""
+        return {
+            "version": VERSION_DISPLAY,
+            "version_number": VERSION,
+            "name": APP_NAME,
+            "subtitle": APP_SUBTITLE,
+            "author": AUTHOR,
+            "copyright": f"© 版权所有 {COPYRIGHT_YEAR}, {AUTHOR}",
+            "qq": CONTACT_QQ,
+            "github_url": GITHUB_URL,
+            "github_user": GITHUB_USER,
+        }
 
     def start(self) -> bool:
         if self.redeemer.is_running():
@@ -249,8 +328,21 @@ class APIHandler(SimpleHTTPRequestHandler):
         if path == "/api/config":
             self._json(config.all())
             return
+        if path == "/api/version":
+            # 版本 / 作者 / 联系方式：界面「关于」区块用
+            self._json(state.version_info())
+            return
         if path == "/api/codes":
-            self._json({"codes": codebook.all(), "used": codebook.used_all()})
+            self._json({
+                "codes": codebook.all(),
+                "used": codebook.used_all(),
+                # 带结果的已用记录（界面按结果着色用）
+                "used_records": codebook.used_records(),
+                # 待兑换库：还没兑换成功、也没过期的码（不限服务器）
+                "pending": codebook.pending_all(),
+                # 码库合并视图：每个码带 status，供「待兑换库」卡片渲染
+                "library": codebook.library_view(),
+            })
             return
         if path == "/api/screenshot":
             p = CAPTURE_DIR / "_preview.png"
@@ -285,7 +377,7 @@ class APIHandler(SimpleHTTPRequestHandler):
                 state.reset_stats()
                 self._json({"ok": True})
             elif path == "/api/floatlog":
-                # 手动显示/隐藏悬浮日志窗
+                # 手动显示/隐藏悬浮日志窗，以及面板上的其它操作
                 action = str(body.get("action", "toggle"))
                 if action == "hide":
                     state._float_hide()
@@ -293,8 +385,26 @@ class APIHandler(SimpleHTTPRequestHandler):
                 elif action == "show":
                     state._float_show(force=True)
                     visible = bool(state._float.visible) if state._float else False
-                else:
+                elif action == "toggle":
                     visible = state.float_toggle()
+                else:
+                    # reset_size / topmost / through —— 需要实例存在
+                    fl = state._ensure_float()
+                    if fl is None:
+                        self._json({"ok": False, "available": False,
+                                    "error": "悬浮窗不可用"})
+                        return
+                    if action == "reset_size":
+                        fl.reset_size()
+                    elif action == "topmost":
+                        on = body.get("on")
+                        fl.set_topmost((not fl._topmost) if on is None
+                                       else bool(on))
+                    elif action == "through":
+                        on = body.get("on")
+                        fl.set_click_through((not fl._click_through)
+                                             if on is None else bool(on))
+                    visible = bool(fl.visible)
                 self._json({"ok": True, "visible": visible,
                             "available": state._float_ok})
             elif path == "/api/config":
@@ -308,10 +418,14 @@ class APIHandler(SimpleHTTPRequestHandler):
                 )
                 self._json({"ok": True, "added": n})
             elif path == "/api/codes/redeem-now":
-                # 一步式：粘贴的码替换码库并立即启动兑换（原子，避免多次请求竞态）
+                # 一步式：粘贴的码并入码库并立即启动兑换（原子，避免多次请求竞态）
                 # 请求格式：{ codes: ["码1","码2",...], expires_at: "YYYY-MM-DD" 或 null }
                 #   codes      —— 已经由前端按 空白/逗号/分号 拆分好的一批兑换码
-                #   expires_at —— 可选；填了则对【整批】码统一设同一个截止时间，不是单个码
+                #                 **可以为空** —— 空表示「直接兑换待兑换库里已有的码」
+                #                 （比如今天撞墙了、明天继续兑剩下的）
+                #   expires_at —— 可选；填了则对【本批新码】统一设同一个截止时间
+                # ⚠️ 用 merge 而不是 replace：撞墙后剩下的码要留在库里等明天继续，
+                #    粘贴新码不能把它们冲掉（用户硬性要求：剩余码必须保留）。
                 codes = body.get("codes", [])
                 date_val = body.get("expires_at")
                 expires_at = f"{date_val}T23:59:59+08:00" if date_val else None
@@ -319,15 +433,25 @@ class APIHandler(SimpleHTTPRequestHandler):
                 if state.redeemer.is_running():
                     self._json({"ok": False, "message": "任务已在运行，请先停止"})
                     return
-                n = codebook.replace(codes, server, expires_at)
-                if n == 0:
-                    self._json({"ok": False, "message": "没有有效的兑换码"})
-                else:
-                    # 新批次：四个统计框先整体归零，再设置待兑换=n
-                    state.begin_batch(n)
-                    started = state.start()
-                    msg = ("已开始兑换" if started else "任务已在运行") + f"（本批 {n} 个码）"
-                    self._json({"ok": started, "message": msg, "count": n})
+                n = codebook.merge(codes, server, expires_at)
+                # 库里真正「还没出结果」的码（不含已过期的）
+                pending_now = [c for c in codebook.library_view()
+                               if c.get("status", "pending") == "pending"]
+                if not pending_now:
+                    if n == 0:
+                        self._json({"ok": False,
+                                    "message": "没有可兑换的码：请粘贴兑换码，"
+                                               "或先往待兑换库里加码"})
+                        return
+                    self._json({"ok": False, "message": "没有可兑换的码"})
+                    return
+                # 新批次：统计框先整体归零，待兑换 = 库里实际待兑换的总数
+                total = len(pending_now)
+                state.begin_batch(total)
+                started = state.start()
+                msg = ("已开始兑换" if started else "任务已在运行") + f"（待兑换 {total} 个码）"
+                self._json({"ok": started, "message": msg, "count": total,
+                            "added": n})
             elif path == "/api/codes/remove":
                 self._json({"ok": codebook.remove(body.get("code", "")), "codes": codebook.all()})
             elif path == "/api/codes/clear":
@@ -336,6 +460,16 @@ class APIHandler(SimpleHTTPRequestHandler):
             elif path == "/api/codes/clear_used":
                 codebook.clear_used()
                 self._json({"ok": True, "used": codebook.used_all()})
+            elif path == "/api/blocked/dismiss":
+                # 用户手动忽略限流提示（万一模板误判还想继续试）。
+                # 只清提示，**不清每日额度计数** —— 服务器那边的限制还在。
+                with state.lock:
+                    state.blocked = False
+                    state.blocked_remaining = 0
+                    state.blocked_at = ""
+                    state.blocked_reset_at = ""
+                blocked_state.clear()
+                self._json({"ok": True})
             elif path == "/api/capture":
                 name = body.get("name", "shot")
                 name = "".join(c for c in name if c.isalnum() or c in "_-")
@@ -359,6 +493,15 @@ class APIHandler(SimpleHTTPRequestHandler):
 
 def serve():
     CAPTURE_DIR.mkdir(parents=True, exist_ok=True)
+    # 清理历史遗留：早期版本把已兑换成功的码留在 codes.json 里，
+    # 导致「待兑换库」列出一堆早就处理过的码。启动时清一次。
+    try:
+        n = codebook.purge_processed()
+        if n:
+            state.push_log(
+                f"已清理待兑换库中 {n} 个历史遗留的已处理兑换码", LogLevel.INFO)
+    except Exception:
+        pass
     try:
         import ctypes
         if ctypes.windll.shell32.IsUserAnAdmin() == 0:

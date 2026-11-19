@@ -14,8 +14,68 @@ BetterGI AutoCode **未采用**（联网取码功能也没做，只支持手动�
 3. **真后台不能把游戏切到前台**：截图用 `PrintWindow(PW_RENDERFULLCONTENT)`，**不要置顶**。
 4. **模板存在但匹配不上时不许盲点** —— 盲点会让角色在游戏世界里乱动。
    正确做法：点完等目标出现（重试 3 次）→ 检测不到就报错中止。
-5. **每天最多兑换 15 个码，只有兑换成功才计入额度**，码间隔 5 秒。
+5. **每天最多提交 15 次兑换（按「尝试次数」计，成功失败都算），码间隔 5 秒**。
+   ⚠️ 2026-11-19 修正：旧版只在「兑换成功」时 +1，导致程序以为额度没用完
+   一直兑换直到撞墙（游戏弹窗原话「今日尝试次数过于频繁」）。
+   `daily.py` 用 `record_attempt()`；`record_success` 只是兼容别名。
+   **15 是经验值**（官方未公开确切数字，作者曾有一天 15 个码连续成功），
+   界面/README/代码注释都要如实写明，可在设置里改，0=不限。
+   ⚠️⚠️ 2026-11-19 再修正：日切点必须是**服务器时间 04:00**，
+   不是自然日 00:00！用户报「凌晨2点显示3，该4点刷新成0，第二天打开还是3」。
+   `app/daily.py` 的 `server_day()`：本地小时 < 4 → 算**前一天**的服务器日。
+   `blocked.py` 和 `daily.py` **共用**同一套 `next_reset_at`/`server_day`
+   （blocked.py 从 daily.py import，不要各写一份）。
+5b. **待兑换库 = 还没出结果的码**（2026-11-19 用户报「成功兑换的码怎么还在库里」）：
+   `codes.json` 里**只放还没出结果的码** —— `CodeBook.record()` 出结果时
+   **会把码从 codes.json 移出**（`_drop_from_codes`）。
+   以前只写 `used_codes.json` 不删码库 → 界面显示「0 个待兑换」但下面列一堆
+   已成功的码。历史遗留用 `purge_processed()` 清（启动时调一次）。
+   `library_view()` 里只可能有两种 status：`pending` / `expired`。
 6. 前台/后台两种模式都要能完整跑通。
+   ⚠️ 2026-11-19 修正：前台模式**找不到游戏窗口时必须终止**（原来只 WARN
+   就继续 → `screen.window_hwnd` 是 None → 截图退化成整屏截图，
+   而点击坐标按客户区算 → 坐标系错位，会在桌面上乱点）。
+   两种模式**都按游戏窗口截图**、**都用 PostMessage**，流程代码不分叉。
+7. **撞墙即暂停**：识别到「今日尝试次数过于频繁」→ 整个任务停下，
+   剩余码**不标记已用**、原样留在待兑换库，界面顶部弹醒目横幅。
+   该红条与普通失败红条**都是红底白字**，`_judge_result` 里**必须先判撞墙**。
+8. **撞墙提示必须常驻到次日 04:00**（2026-11-19 用户明确要求）：
+   状态持久化在 `data/blocked_state.json`（`app/blocked.py`），
+   **关掉软件再打开红条还在**，到 04:00 日切点自动消失。
+   04:00 算法 = 该时刻之后的**第一个 04:00**（服务器一天是 [04:00, 次日04:00)）。
+   `begin_batch()` **不许清**这个状态（换批码照样撞）。
+   横幅要显示**精确恢复时刻**，并提供「仍要尝试」手动忽略按钮。
+9. **待兑换库必须能在界面上看到**（2026-11-19 用户要求）：
+   自动兑换页有「待兑换库」卡片（数量/搜索/单个移除/清空），
+   数据来自 `codebook.library_view()`，每个码带 status + status_label。
+   ⚠️ **粘贴新码必须走 `codebook.merge()` 而不是 `replace()`**（2026-11-19 修正）：
+   撞墙后剩余的码要留在库里等明天继续，replace 会把它们冲掉，
+   直接违背「剩余码保留」这条硬性要求。merge 保留旧码 + 新码去重追加。
+   `replace()` 保留但只用于「清空重建」，服务端已不再调用。
+   ⚠️ **「立即兑换」输入框可以留空**（2026-11-19 修正）：
+   用户报「库里明明有码，点立即兑换却弹『请先粘贴兑换码』」——
+   原来前端 `if (!codes.length) return` 直接拦掉了。
+   现在前端不拦，后端看库里真正待兑换的码（`pending_now`）决定要不要开跑。
+   前端那句拦截代码**不要加回去**。
+10. **奖励必须真的领到**（2026-11-19 用户两次澄清，最终规则）：
+   - **奖励邮件是立刻就下发到邮箱的**，不存在「邮件还在路上」（用户实测确认，
+     之前我误判成服务器异步下发，做错了等待逻辑，已推翻重写）。
+   - 用户原话：「每次一批兑换码任务兑换完都要在邮箱点击『全部领取』，
+     邮箱里什么都没有的话『全部领取』就不点」。
+   - 现行实现：`claim_rewards()` → ESC 回终端页 → 点 `mail_entry` →
+     `_claim_in_mail_page()`：识别到 `claim_all` 就点；识别到 `mail_empty`
+     （邮箱空）就**不点**，等 `redeem.claim_settle_delay`（默认 3 秒）复查一次后收工；
+     两个模板都不中 → 超时（`redeem.claim_wait_timeout`，默认 15 秒）放弃并存
+     `logs/mail_page.png`。
+   - **每批跑完都去邮箱**，不再受「本次是否有兑换成功」限制（否则上一批遗留的
+     奖励永远领不到）。停止/撞墙中断时也去领。
+   - ⚠️ 旧的 `_wait_and_claim()`（等邮件到达）已**彻底删除**，不要重新引入。
+11. **版本号唯一来源 = `app/version.py`**（2026-11-19 用户问起 v1.2）：
+   语义化版本 `v主.次.修`，开发期用 0.x，当前 `v0.3.0`。
+   界面侧边栏 / 关于区块走 `/api/version`，**不要在 html 里硬编码版本号**
+   （之前那个 `v1.2` 就是写死在 index.html 的，跟实际版本毫无关系）。
+   联系方式：QQ 2132661428，GitHub 打算叫 `Moore-king`（账号还没注册，
+   链接先占位，注册后改 `GITHUB_USER`）。
 
 ## 关键模板裁图铁律（踩过的坑）
 - `result_*`（成功/已使用/同类奖励/已过期/无效）**只裁末两字**。
@@ -25,8 +85,36 @@ BetterGI AutoCode **未采用**（联网取码功能也没做，只支持手动�
   整块黑色药丸时确认↔取消互相 **0.93**，会把确认点成取消；改纯文字后 0.520。
 - 游戏中「兑换码」弹窗与「兑换提示」弹窗的确认按钮**完全同位置同样式**，
   模板无法区分 → `_close_success_dialog()` 先等 `input_box` 消失再点。
+- `result_too_frequent`（撞墙）**只裁「尝试次数过于频繁」这一段**（189×30）。
+  它比其它模板大，`verify_all.match_score()` 会因尺寸不符返回 0 → **假安全**，
+  所以它不放进 RESULT_SET，改用真实截图在 `tools/verify_blocked.py` 里验。
+  样本图存 `docs/samples/blocked_notice.jpg`。
+- **CSS 的 `display:flex` 会盖掉 HTML 的 `hidden` 属性**（UA 的
+  `[hidden]{display:none}` 优先级更低）→ 横幅要显式写 `.x[hidden]{display:none}`。
+- `mail_empty`（暂无邮件，130×45）：**从真实截图裁**，裁完必须双向验：
+  空邮箱页 1.000 / 有邮件页 0.476。含义是「邮箱里什么都没有，没有可领的东西」。
+- `claim_all`（全部领取，347×63）：有邮件页 **0.997** / 空邮箱页 0.362。
+  它的位置是邮件页**左下角**，模板左上角在 (85,959) → 中心约 (145,984)。
+  ⚠️ 旧代码里 FALLBACK 写的是 (258,990)，**是错的**，已修正为 (145,984)。
+
+## 兑换结果类型与着色（2026-11-19 引入）
+- `used_codes.json` 从**纯字符串数组**升级为对象数组
+  `{code, result, at, skippable}`；`_normalize_used()` **兼容旧格式**（旧串当 success）。
+- `CodeBook.record(code, result)` 取代 `mark_used`；`RESULT_LABELS` 定义 5 种：
+  `success` 绿 / `used` 蓝 / `typeused` 紫 / `expired` 橙 / `invalid` 红。
+- **过期/无效也自动跳过**（`SKIPPABLE_RESULTS` 含全部 5 种）——每日只有 15 次额度，
+  明知无效的码再试就是浪费名额。万一漏判，待兑换库面板能一眼看到、删掉重加。
+- 统计框映射：成功=success；失败=expired+invalid；跳过=used+typeused。
+  界面必须有**常驻说明行**（`.stat-legend`）+ 悬停小提示（`.stat-tip`）。
+- 前端轮询时用统计值做签名（`lastLibSig`），统计没变就不拉码库。
 
 ## Win32 / pywin32 踩坑备忘
+- **权限不足（UIPI）**：游戏以管理员运行、工具不是 → `PostMessage` 报
+  `pywintypes.error(5, 'PostMessage', '拒绝访问。')`。
+  `winctrl._permission_error()` 把错误码 5 转成 `PermissionError` + 人话提示，
+  `core.run()` 单独捕获它（只显示提示，不打堆栈）。
+  ⚠️ `post_scroll` 以前用 `except: pass` **静默吞掉**了它 →
+  滚不动 → 找不到兑换码入口 → 报一个完全不相干的错。**已改成抛出**。
 - `win32gui.DrawTextW(hdc, text, cchText, rect, uFormat)`：第 3 个参数是**字符数**不是 flags；
   `PyCDC.DrawText` 是 ANSI 版，中文乱码，必须用 `DrawTextW`。
 - `win32ui.CreateFont(dict)` 返回的 PyCFont 才能被 SelectObject。
@@ -35,6 +123,57 @@ BetterGI AutoCode **未采用**（联网取码功能也没做，只支持手动�
 - `PyCDC` 被 GC 可能连带 DeleteDC 掉内存 DC → 常驻实例属性。
 - 分层窗口逐像素 alpha（UpdateLayeredWindow + 预乘 alpha DIB）在本机极难打通，
   **改用 `SetLayeredWindowAttributes` 全局透明度 + `SetWindowRgn` 圆角**，纯 pywin32 稳定。
+- **`win32gui.SetWindowLong` 在 64 位下会硬崩溃**（无 Python 异常）→ 用 ctypes
+  `SetWindowLongPtrW`（`app/floatlog.py` 的 `_set_ex_style`）。
+- 窗口过程**必须返回 int**，返回 None 报 "WNDPROC return value cannot be
+  converted to LRESULT"。
+
+## 兑换码输入方式（2026-11-18 改，用户实测截图驱动）
+- **绝对不能用 Ctrl+A 清空输入框**。游戏（Unity/uGUI）判断组合键看的是
+  **物理键盘状态**（GetKeyState），我们只投递窗口消息 → 物理 Ctrl 没按 →
+  Ctrl+A 被当成普通字母 A，**兑换码前面凭空多一个 "a"**（用户实测截图证实：
+  `aBXSZGHTFW7Q4`）。清空一律用**退格** `VK_BACK` ×40（`winctrl.post_clear_field`）。
+- 主路径 = **写系统剪贴板 + 点游戏自带的「粘贴」小图标**（输入框右端，
+  框里有字时那个位置显示的是 ✕，清空后才可能是剪贴板图标）→ 整串一次进框。
+  ⚠️ 2026-11-19 更新：粘贴不生效时**不再退回逐字符投递**（用户原话
+  「不要用逐字符投递，何必这么麻烦」）→ 直接跳过这个码并写日志说明原因。
+  `_fill_code()` 里的 `Input.type_text()` / `Input.clear_field()` /
+  `_focus_input_box()` 都已删除，**不要重新引入**。
+- `input_box.png` 是**占位文字「请输入兑换码」**，一输入就消失：
+  - 不能用它判断「兑换码弹窗是否还开着」→ 改用 **`cancel_button`（「取消」）**，
+    只有兑换码弹窗有「取消」，兑换提示弹窗只有「确认」。
+  - 框里已有文字时模板必然匹配不到 → 用固定坐标点输入框，
+    **前提是先用「取消」确认弹窗确实开着**（模态弹窗里点不到游戏世界）。
+- 失败收尾要点「取消」关掉弹窗后，**下一个码要先重新点开「兑换码」入口**
+  （`_ensure_redeem_dialog`），否则没有输入框可填。
+- 借剪贴板前先备份用户原剪贴板，任务结束原样还回去。
+
+## 悬浮日志窗（app/floatlog.py）关键铁律
+- **`WM_NCHITTEST` 必须一律返回 `HTCLIENT`**。返回 `HTCAPTION`/`HTBOTTOMRIGHT`
+  会让真实点击走**非客户区消息**（`WM_NCLBUTTONDOWN`/`WM_NCRBUTTONUP`），
+  而处理器都注册在客户区消息上 → 双击收起、右键菜单、边框缩放**全部失效**。
+  PostMessage 自检绕过消息分派，测出来是**假阳性**。
+- **右键菜单会「闪现即逝」**：`TrackPopupMenu` 内部跑模态循环，弹出的菜单窗口
+  让本窗立刻收到 `WM_MOUSELEAVE` → 触发「焦点归还」切走前台 → 菜单当场消失。
+  修法：`_menu_open` 标志，菜单期间禁止归还焦点，关掉后再还。
+- 焦点记账：`WM_MOUSEACTIVATE` 触发时 Windows **已经**把本窗设为前台，
+  在那里取 `GetForegroundWindow()` 只会拿到自己 → 要在 `WM_MOUSEMOVE` 阶段记。
+- 查键盘焦点用 `GetGUIThreadInfo`；`win32gui.GetFocus()` 只返回**调用线程**的
+  焦点，跨线程永远 None。
+- 拖拽用消息 `lParam` 反算，**不要 `GetCursorPos()`**（会跳动）；
+  双击序列会触发两次拖拽开始 → 要有「未真正移动就不动窗口」的保护。
+- 收起/展开用独立 `_expanded_height`（`SetWindowPos` 触发 `WM_SIZE` 会覆盖 `_height`）。
+- 滚轮 delta 是**有符号 16 位**，`win32api.HIWORD` 返回无符号，要手动转符号。
+
+## 前端布局要点（app/gui）
+- 侧边栏占 230px，**视口宽度 ≠ 内容宽度** → 响应式要用 **容器查询**
+  （`.page{container:page / inline-size}` + `@container page (max-width:820px)`），
+  用 media query 会误判导致布局莫名堆叠。
+- 无头 Edge 截图要按真实窗口尺寸：
+  `msedge --headless=new --window-size=W,H --screenshot="绝对Windows路径" URL`
+  （相对路径会写失败）。
+- 同源策略：`file://` 页面**访问不了** `http://` iframe 的 DOM；
+  做端到端点击测试要把测试页临时放进 `app/gui/` 用同源 URL 打开，用完删除。
 
 ## 打包（PyInstaller）
 - `build_exe.spec`，onefile + windowed，产物 `dist/鸣潮自动兑换工具.exe`（约 71 MB）。
@@ -46,7 +185,10 @@ BetterGI AutoCode **未采用**（联网取码功能也没做，只支持手动�
 
 ## 常用命令
 ```bash
-python tools/verify_all.py        # 回归自检（语法/模板/交叉匹配/每日额度）
+python tools/verify_all.py        # 全量回归（语法/模板/交叉匹配/每日次数/输入46项/悬浮窗37项/撞墙70项）
+python tools/verify_input.py      # 兑换码输入方式自检（剪贴板/粘贴图标，46 项）
+python tools/verify_floatlog.py   # 悬浮窗交互自检（真实鼠标驱动，37 项）
+python tools/verify_blocked.py    # 撞墙处理 & 每日次数 & 待兑换库自检（70 项）
 python -m PyInstaller --noconfirm --clean build_exe.spec
 ```
 

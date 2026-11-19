@@ -21,9 +21,9 @@ import numpy as np
 from .config import config
 from .codes import codebook
 from .daily import daily_limiter
-
-from .paths import ROOT  # 打包成 exe 后也能定位到数据目录
 from .paths import templates_dir
+
+ROOT = Path(__file__).resolve().parent.parent
 TPL_DIR = templates_dir()
 RECISION_BASE = (1920.0, 1080.0)  # 模板/坐标基准分辨率
 
@@ -80,7 +80,10 @@ class Screen:
                 if img is not None:
                     return img
                 # 窗口截图失败：抛错让上层停止，不回退到桌面截图（参考三月七）
-                raise RuntimeError("窗口截图失败（窗口可能最小化或 GPU 画面无法捕获）")
+                reason = getattr(winctrl, "LAST_CAPTURE_REASON", "")
+                raise RuntimeError(
+                    "窗口截图失败（窗口可能最小化或 GPU 画面无法捕获）"
+                    + (f"：{reason}" if reason else ""))
             if self._mss is not None:
                 mon = self._mss.monitors[0]
                 raw = self._mss.grab(mon)
@@ -192,24 +195,14 @@ class Input:
         except Exception:
             return (1920, 1080)
 
-    def type_text(self, text: str) -> None:
-        # 只要有游戏窗口句柄，就用 WM_CHAR 投递：
-        # ① 实测这个游戏认 WM_CHAR（输入框内容确实变化）；
-        # ② 不占用真实键盘，用户前台可以继续打字。
-        if self.hwnd is not None:
-            from . import winctrl
-            winctrl.post_text(self.hwnd, text)
-            return
-        pg = self._pyautogui()
-        if config.get("redeem.use_clipboard", True):
-            try:
-                import pyperclip
-                pyperclip.copy(text)
-                pg.hotkey("ctrl", "v")
-                return
-            except Exception:
-                pass
-        pg.write(text, interval=0.04)
+    def set_clipboard(self, text: str) -> bool:
+        """把文本写进系统剪贴板。
+
+        用途：写好后点游戏输入框右端那个「粘贴」小图标，游戏自己会从
+        系统剪贴板里读 —— 整串兑换码一次进框，不会一个字母一个数字地敲。
+        """
+        from . import winctrl
+        return winctrl.set_clipboard_text(text)
 
     def hotkey(self, *keys: str) -> None:
         if self.hwnd is not None:
@@ -268,14 +261,20 @@ class Redeemer:
         "result_success_confirm": (1261, 677),
         # 阶段3：领取奖励
         "mail_entry":     (1236, 1036),  # 终端页底栏「邮件」信封图标
-        "claim_all":      (258, 990),    # 邮件页左下「全部领取」
+        # 「全部领取」在邮件页**左下角**（实测截图 1920×1080 下按钮左上角在
+        # (85,959)，中心约 (145,984)）。这里取按钮中心。
+        "claim_all":      (145, 984),
+        # 「暂无邮件」：奖励邮件还没下发到时，邮箱页中间显示这四个字
+        "mail_empty":     (960, 578),
     }
 
     def __init__(self, log: LogFn, on_result: Callable[[str], None] | None = None,
-                 on_daily_limit: Callable[[int, int], None] | None = None):
+                 on_daily_limit: Callable[[int, int], None] | None = None,
+                 on_blocked: Callable[[int], None] | None = None):
         self.log = log
         self.on_result = on_result  # 每个兑换结果回调，驱动界面四个统计框
         self.on_daily_limit_reached = on_daily_limit  # 达到每日上限时回调
+        self.on_blocked_reached = on_blocked  # 撞到游戏限流时回调（参数=剩余未兑码数）
         self.screen = Screen()
         self.vision = Vision(self.screen)
         self.input = Input()
@@ -284,6 +283,7 @@ class Redeemer:
         self.stats = {"success": 0, "failed": 0, "skipped": 0}
         self._hotkey = None
         self._window = None
+        self._clip_backup = ""   # 任务开始前用户的剪贴板内容，任务结束还回去
 
     # ---------- 控制 ----------
     def stop(self) -> None:
@@ -321,6 +321,22 @@ class Redeemer:
         self.input.post_mode = True
         self.input.hwnd = win.hwnd
         winctrl.post_activate(win.hwnd)
+
+        # ---- 开跑前的截图健康检查（关键）----
+        # 必须确认「真的抓得到游戏画面」再开始。否则会在错误画面上做模板匹配，
+        # 误判成「找不到按钮」或「结果提示不匹配」，轻则全程失败，
+        # 重则在错误坐标上乱点、让角色在游戏里乱跑。
+        probe = winctrl.capture_window(win.hwnd)
+        if probe is None:
+            reason = getattr(winctrl, "LAST_CAPTURE_REASON", "") or "未知原因"
+            method = getattr(winctrl, "LAST_CAPTURE_METHOD", "none")
+            self.log(f"截图自检失败（{method}）：{reason}", LogLevel.ERROR)
+            self.log("已中止任务：不会在无法确认的画面上乱点。", LogLevel.ERROR)
+            self._reset_mode()
+            return False
+        self.log(f"截图自检通过（{winctrl.LAST_CAPTURE_METHOD}，画面尺寸 "
+                 f"{probe.shape[1]}x{probe.shape[0]}）", LogLevel.OK)
+
         self.log(f"真后台模式已启用（消息投递）：{win.title}", LogLevel.OK)
         self.log("完全不占用你的鼠标键盘，前台可正常上网/看视频/全屏", LogLevel.OK)
         return True
@@ -552,14 +568,141 @@ class Redeemer:
             return False
         # 4) 点「兑换码」→ 等输入框出现
         if not self._click_expect("redeem_button", "input_box", "「兑换码」入口"):
-            self.log("打开兑换码弹窗失败，任务终止", LogLevel.ERROR)
-            return False
+            # 弹窗可能本来就开着（上一个码没关干净），只要确认它开着就继续
+            if not self._dialog_open():
+                self.log("打开兑换码弹窗失败，任务终止", LogLevel.ERROR)
+                return False
+            self.log("兑换码弹窗本来就是开着的，继续使用", LogLevel.INFO)
         self.log("已进入兑换码弹窗", LogLevel.OK)
         return True
 
     # ---------- 阶段2：逐个兑换 ----------
+    def _dialog_open(self) -> bool:
+        """兑换码输入弹窗是否还开着。
+
+        判定用**「取消」按钮**而不是输入框：
+          - 输入框模板是占位文字「请输入兑换码」，一旦输入了字就没了，
+            拿它判断「弹窗还开着」会误判（弹窗明明在，模板却匹配不到）；
+          - 「取消」按钮只有兑换码输入弹窗有，兑换结果弹窗只有「确认」。
+        """
+        if not (TPL_DIR / "cancel_button.png").exists():
+            return False
+        return self.vision.find_template("cancel_button").ok
+
+    def _field_is_empty(self) -> Optional[bool]:
+        """输入框是不是还是空的。
+
+        True  = 空的（还能看到占位文字「请输入兑换码」）
+        False = 已经有字了
+        None  = 没有占位文字模板，判断不了
+        """
+        if not (TPL_DIR / "input_box.png").exists():
+            return None
+        return self.vision.find_template("input_box").ok
+
+    def _click_paste_icon(self) -> bool:
+        """点输入框右端的「粘贴」小图标。
+
+        用户实测的关键一步：**不用点输入框本身**，直接点这个剪贴板小图标，
+        游戏自己会从系统剪贴板读取并把整串兑换码填进去。
+
+        模板优先；模板匹配不上时才用固定坐标兜底 —— 前提是弹窗确实开着，
+        这样点到的只会是弹窗内部，不会误伤游戏世界。
+        """
+        r = self.vision.find_template("paste_button")
+        if r.ok and r.pos:
+            self.log(r.message, LogLevel.INFO)
+            self.input.click(int(r.pos[0]), int(r.pos[1]))
+            return True
+        if self._dialog_open():
+            x, y = self.FALLBACK["paste_button"]
+            self.log("用固定坐标点输入框右端的粘贴图标（弹窗已确认打开）", LogLevel.INFO)
+            self.input.click_relative(float(x), float(y))
+            return True
+        self.log(f"定位粘贴图标失败: {r.message}", LogLevel.WARN)
+        return False
+
+    def _fill_code(self, code: str) -> bool:
+        """把兑换码填进输入框 —— **整串走「剪贴板 + 游戏自带粘贴图标」**。
+
+        用户明确指定的流程（实测截图）：
+            看到兑换码弹窗 → 点输入框右端的剪贴板小图标（**直接点**，
+            不要先点输入框、更不要点「请输入兑换码」那行占位文字）→
+            点「确认」→ 等待并判断兑换码的使用后状态。
+
+        所以这里只做两件事：
+            1) 把整串兑换码写进【系统剪贴板】；
+            2) 点粘贴图标，让游戏自己整串读进去。
+
+        明确不做的事：
+          - 不点输入框 / 不点占位文字：多余的一下，还可能点偏；
+          - 不用逐字符投递（WM_CHAR 一个一个敲）：慢、易漏字，
+            用户原话「不要用逐字符投递，何必这么麻烦」；
+          - 不用 Ctrl+A 清空：物理 Ctrl 没按下时游戏会当成字母 A，
+            兑换码前面凭空多一个 "a"（实测踩过）。
+        """
+        # 0) 输入框必须是空的。
+        #    框里还留着上一个码时，粘贴图标可能不出现，或者会把新码接在
+        #    旧码后面（那必然是无效码）—— 所以先关掉弹窗重开一个空的。
+        if self._field_is_empty() is False:
+            self.log("输入框里还留着上一个码，关掉弹窗重开一个空的", LogLevel.INFO)
+            self._close_redeem_dialog()
+            if not self._ensure_redeem_dialog():
+                return False
+            if self._field_is_empty() is False:
+                self.log("重开后输入框仍不是空的，放弃本次输入（避免拼出 旧码+新码）",
+                         LogLevel.ERROR)
+                return False
+
+        # 1) 整串兑换码写进系统剪贴板
+        if not self.input.set_clipboard(code):
+            self.log("写入系统剪贴板失败，无法用粘贴图标填码", LogLevel.ERROR)
+            return False
+
+        # 2) 点粘贴图标 —— 游戏自己从剪贴板读，整串一次进框
+        if not self._click_paste_icon():
+            return False
+
+        # 3) 校验：占位文字「请输入兑换码」消失 = 框里已经有字了
+        #    （粘贴成功时占位文字会被真实内容顶掉，这是最直接的信号）
+        deadline = time.time() + 2.0
+        while time.time() < deadline and not self._stop.is_set():
+            empty = self._field_is_empty()
+            if empty is False:
+                self.log("已用剪贴板粘贴填入兑换码", LogLevel.OK)
+                return True
+            if empty is None:
+                # 没有占位文字模板，判断不了 —— 点了粘贴图标就按成功算
+                self.log("已点粘贴图标（没有占位文字模板，无法校验）", LogLevel.INFO)
+                return True
+            time.sleep(0.2)
+        self.log("点粘贴图标后输入框仍是空的（粘贴没生效），放弃本次输入",
+                 LogLevel.ERROR)
+        return False
+
+    def _ensure_redeem_dialog(self) -> bool:
+        """确保兑换码弹窗是开着的。
+
+        为什么需要：兑换失败后我们会把弹窗关掉（点「取消」），
+        下一个码就得重新点开「兑换码」入口 —— 否则没有输入框可填。
+        """
+        if self._dialog_open():
+            return True
+        self.log("兑换码弹窗已关闭，重新点开「兑换码」入口", LogLevel.INFO)
+        if self._tap_safe("redeem_button"):
+            # 等弹窗真的出现：空的新弹窗会显示占位文字「请输入兑换码」
+            if self.vision.wait_template("input_box", timeout=3).ok:
+                return True
+            if self._dialog_open():
+                return True
+        self.log("重新打开兑换码弹窗失败", LogLevel.ERROR)
+        return False
+
     def redeem_one(self, code: str) -> str:
-        """兑换单个码，返回 success / failed / skipped / stopped。"""
+        """兑换单个码，返回 success / failed / skipped / blocked / stopped。
+
+        blocked = 撞到游戏限流（今日尝试次数用完），**整个任务必须停下**。
+        """
         if self._stop.is_set():
             return "stopped"
         if codebook.is_used(code):
@@ -567,19 +710,43 @@ class Redeemer:
             return "skipped"
 
         self.log(f"正在兑换: {code}", LogLevel.INFO)
-        if not self._tap_retry("input_box", "兑换码输入框", tries=3):
+        if not self._ensure_redeem_dialog():
             return "failed"
-        # 先清空输入框
-        self.input.hotkey("ctrl", "a")
-        self.input.press("delete")
-        time.sleep(0.2)
-        # 逐字符投递兑换码：实测该游戏认 WM_CHAR，且完全不占用真实键盘
-        self.input.type_text(code)
+        # 提交前先看一眼有没有限流红条 —— 弹窗里可能还留着上一轮的提示。
+        # 此时点了「确认」也是白点（服务器直接拒），不如立刻停。
+        if self._check_blocked():
+            return "blocked"
+        if not self._fill_code(code):
+            return "failed"
         time.sleep(0.4)
         self._sleep("delay_after_input")
         if not self._tap_retry("confirm", "「确认」按钮", tries=3):
             return "failed"
+        # 服务器已经收到这次提交 → 计入今日尝试额度
+        # （游戏限的是「尝试次数」，成功的码也占一个名额）
+        daily_limiter.record_attempt(code)
         return self._judge_result(code)
+
+    def _check_blocked(self) -> bool:
+        """检查画面上有没有「今日尝试次数过于频繁」的限流红条。
+
+        命中 = 今天的兑换次数已经被服务器用完，后面所有码都兑不了。
+        必须整个任务停下（不是跳过当前码继续）。
+
+        模板不存在时直接返回 False —— 没模板就当没有这个功能，
+        不能因为缺模板把正常流程卡死。
+        """
+        if not (TPL_DIR / f"{self.BLOCKED_TEMPLATE}.png").exists():
+            return False
+        try:
+            r = self.vision.find_template(self.BLOCKED_TEMPLATE)
+        except Exception:
+            return False
+        if not r.ok:
+            return False
+        self.log(f"检测到游戏限流提示：{self.BLOCKED_TEXT}", LogLevel.ERROR)
+        self._save_result_shot("blocked")
+        return True
 
     def _save_result_shot(self, tag: str = "last_result") -> None:
         """保存当前游戏画面，方便事后核对到底是成功还是无效。"""
@@ -590,16 +757,25 @@ class Redeemer:
         except Exception:
             pass
 
-    # 结果提示模板 -> (判定结果, 展示文字, 日志级别)
+    # 结果提示模板 -> (判定结果, 展示文字, 日志级别, 记录到码库的结果类型)
     # 顺序有意义：先判成功（成功弹窗是独立的白底弹窗，不会与红条混淆），
     # 再判各种红条失败提示。
+    # 第 4 项是写进 used_codes.json 的 result 字段，界面按它给已用记录上色。
     RESULT_TEMPLATES = [
-        ("result_success",  "success", "兑换成功", LogLevel.OK),
-        ("result_used",     "skipped", "该兑换码已使用过", LogLevel.WARN),
-        ("result_typeused", "skipped", "已兑换过同类奖励", LogLevel.WARN),
-        ("result_expired",  "failed",  "兑换码已过期", LogLevel.ERROR),
-        ("result_invalid",  "failed",  "无效兑换码", LogLevel.ERROR),
+        ("result_success",  "success", "兑换成功", LogLevel.OK, "success"),
+        ("result_used",     "skipped", "该兑换码已使用过", LogLevel.WARN, "used"),
+        ("result_typeused", "skipped", "已兑换过同类奖励", LogLevel.WARN, "typeused"),
+        ("result_expired",  "failed",  "兑换码已过期", LogLevel.ERROR, "expired"),
+        ("result_invalid",  "failed",  "无效兑换码", LogLevel.ERROR, "invalid"),
     ]
+
+    # 「撞墙」提示：游戏说今天尝试次数用完了，再兑也没用，必须停下来。
+    # 这条红条和上面的失败红条**不是一回事**：
+    #   - 失败红条：这个码不行，换下一个码还能继续；
+    #   - 撞墙红条：服务器在限流，**后面所有码都兑不了**，必须整个任务停下。
+    # 所以它单独判、单独处理（见 _judge_result / _check_blocked）。
+    BLOCKED_TEMPLATE = "result_too_frequent"
+    BLOCKED_TEXT = "今日尝试次数过于频繁，请于服务器时间次日04:00后再尝试"
 
     def _judge_result(self, code: str) -> str:
         """等待并识别游戏内的兑换结果提示。
@@ -612,17 +788,17 @@ class Redeemer:
             此时点「取消」关闭弹窗即可继续下一个码。
         因此两类结果的收尾动作完全不同，不能统一按 ESC。
         """
-        available = [(t, o, m, lv) for t, o, m, lv in self.RESULT_TEMPLATES
+        available = [(t, o, m, lv, k) for t, o, m, lv, k in self.RESULT_TEMPLATES
                      if (TPL_DIR / f"{t}.png").exists()]
         if not available:
             # 没有结果模板：只能以「兑换弹窗关闭」作为提交成功的信号
             timeout = float(config.get("redeem.per_code_timeout", 12))
             deadline = time.time() + timeout
             while time.time() < deadline and not self._stop.is_set():
-                if not self.vision.find_template("input_box").ok:
+                if not self._dialog_open():
                     self.log(f"兑换弹窗已关闭，判定提交成功: {code}", LogLevel.OK)
                     self._save_result_shot(f"result_{code}")
-                    codebook.mark_used(code)
+                    codebook.record(code, "success")
                     return "success"
                 time.sleep(0.3)
             self.log(f"提交后 {timeout:g} 秒内没有结果提示: {code}", LogLevel.WARN)
@@ -633,13 +809,19 @@ class Redeemer:
         timeout = float(config.get("redeem.per_code_timeout", 12))
         deadline = time.time() + timeout
         while time.time() < deadline and not self._stop.is_set():
-            for tpl, outcome, label, lvl in available:
+            # 先看是不是撞墙了。撞墙红条和普通失败红条**长得一样**（红底白字），
+            # 但含义完全不同：撞墙 = 服务器限流，后面所有码都兑不了，
+            # 整个任务必须停下，绝不能当普通失败继续换下一个码。
+            if self._check_blocked():
+                self._close_redeem_dialog()
+                return "blocked"
+            for tpl, outcome, label, lvl, kind in available:
                 r = self.vision.find_template(tpl)
                 if r.ok:
                     self.log(f"{label}: {code}", lvl)
                     self._save_result_shot(f"result_{code}")
-                    if outcome in ("success", "skipped"):
-                        codebook.mark_used(code)
+                    # 记录结果类型：界面按它给已用记录着色（成功/已使用/过期/无效…）
+                    codebook.record(code, kind)
                     if outcome == "success":
                         # 成功弹窗是独立弹窗，点它的「确认」关掉
                         self._close_success_dialog()
@@ -661,14 +843,15 @@ class Redeemer:
 
         注意（实测）：成功弹窗的「确认」与兑换码输入弹窗的「确认」在游戏里
         **完全同位置、同样式**（都是白底黑色药丸），像素一模一样，模板无法
-        区分二者。唯一的可靠信号是：**成功弹窗出现时，输入框已经消失**。
-        所以这里先等输入框不见，再去点那个「确认」，避免点到还在淡出的
+        区分二者。唯一的可靠信号是：**兑换码输入弹窗整体消失**了
+        （它的「取消」按钮不见了）。
+        所以这里先等兑换码弹窗不见，再去点那个「确认」，避免点到还在淡出的
         旧弹窗上的确认（那会导致空码被再次提交、弹一个"无效兑换码"）。
         """
         deadline = time.time() + 3.0
         while time.time() < deadline and not self._stop.is_set():
             try:
-                if not self.vision.find_template("input_box").ok:
+                if not self._dialog_open():
                     break
             except Exception:
                 break
@@ -679,36 +862,109 @@ class Redeemer:
         self._sleep("delay_after_click")
 
     def _close_redeem_dialog(self) -> None:
-        """关闭兑换码输入弹窗（点左侧「取消」；找不到就按 ESC）。"""
+        """关闭兑换码输入弹窗（点左侧「取消」；点不掉就按 ESC）。"""
         try:
-            if self.vision.find_template("input_box").ok:
+            if self._dialog_open():
                 if not self._tap_safe("cancel_button"):
                     self.input.press("esc")
                 self._sleep("delay_after_click")
+                # 还关不掉（红条把布局顶歪，点空了）就按 ESC 兜底
+                if self._dialog_open():
+                    self.input.press("esc")
+                    self._sleep("delay_after_click")
         except Exception:
             pass
 
     # ---------- 阶段3：领取奖励 ----------
-    def claim_rewards(self) -> None:
-        """兑换结束后逐级 ESC 回到终端页 → 邮件 → 全部领取。"""
+    def claim_rewards(self) -> bool:
+        """兑换结束后逐级 ESC 回到终端页 → 邮件 → 点「全部领取」。
+
+        规则（用户实测确认，2026-11-19）：
+          - 奖励邮件是**立刻就下发到邮箱**的，不存在「邮件还在路上」这种情况；
+          - 所以进到邮件页**看一眼**就行：看到「全部领取」→ 点掉；
+            看到「暂无邮件」（邮箱里什么都没有）→ **不点**，直接结束；
+          - 每批兑换码跑完都要走这一步（哪怕这批没成功过 —— 邮箱里
+            可能还躺着上一批没领的奖励）。
+
+        返回 True = 点了「全部领取」；False = 没点（原因都写进日志了）。
+        """
         if not config.get("redeem.auto_claim_mail", True):
-            return
-        self.log("兑换结束，前往邮件领取奖励…", LogLevel.INFO)
+            self.log("已关闭「自动领取邮件奖励」，跳过领奖", LogLevel.INFO)
+            return False
+        self.log("前往邮件查看奖励…", LogLevel.INFO)
         # 弹窗 → 其他设置 → 设置 → 终端页（邮件图标是终端页底栏元素）
-        for i in range(5):
-            if self._stop.is_set():
-                return
+        # 注意：用户中途点了停止也要尽量走到终端页领奖 —— 奖励已经发出去了，
+        # 不领就白费。所以这里**不受停止标志限制**，但最多按 6 次 ESC。
+        for i in range(6):
             if self.vision.find_template("mail_entry").ok:
                 break
             self.input.press("esc")
             time.sleep(0.8)
         if not self.vision.find_template("mail_entry").ok:
             self.log("未能回到终端页（没找到邮件图标），跳过领取奖励", LogLevel.WARN)
-            return
-        if not self._click_expect("mail_entry", "claim_all", "「邮件」图标", tries=2, wait=4.0):
-            self.log("邮件页没出现「全部领取」按钮，跳过领取", LogLevel.WARN)
-            return
-        self.log("已点击「全部领取」，奖励请在游戏内查收", LogLevel.OK)
+            return False
+        if not self._tap_safe("mail_entry"):
+            self.log("点不开「邮件」图标，跳过领取奖励", LogLevel.WARN)
+            return False
+        return self._claim_in_mail_page()
+
+    def _claim_in_mail_page(self) -> bool:
+        """在邮件页点「全部领取」。
+
+        判定依据（模板实测，见 docs/实测结论.md）：
+          - claim_all  ——「全部领取」按钮，邮箱里有待领奖励时必然出现（实测 0.997）
+          - mail_empty ——「暂无邮件」，说明邮箱里**什么都没有** → **不点**
+
+        ⚠️ 奖励邮件是**立刻到**的（用户实测确认），所以这里不存在
+        「等邮件到达」的问题。之所以还要短暂轮询，是因为刚点进邮件页时
+        画面可能还没渲染完 —— 那一刻既匹配不到「全部领取」也匹配不到
+        「暂无邮件」，两个都不中就再等 0.6 秒看一眼。
+
+        判定到「暂无邮件」后会再给一次短暂缓冲（默认 3 秒）复查，
+        确认确实没有待领奖励才收工，避免页面刚打开那一瞬间的误判。
+
+        用户按了停止时的区别：只给一小段等待时间快速试一次，
+        拿到就点；拿不到就走，不让停止指令卡住太久。
+        """
+        has_empty_tpl = (TPL_DIR / "mail_empty.png").exists()
+        stopped = self._stop.is_set()
+        timeout = float(config.get("redeem.claim_wait_timeout", 15))
+        settle = float(config.get("redeem.claim_settle_delay", 3))
+        if stopped:
+            timeout = min(timeout, settle)
+        deadline = time.time() + timeout
+        while time.time() < deadline:
+            if self.vision.find_template("claim_all").ok:
+                if not self._tap_safe("claim_all"):
+                    self.log("「全部领取」按钮定位失败，放弃领取", LogLevel.ERROR)
+                    return False
+                self.log("已点击「全部领取」，奖励已收进背包", LogLevel.OK)
+                self._save_result_shot("claimed")
+                return True
+            if has_empty_tpl and self.vision.find_template("mail_empty").ok:
+                # 刚打开邮件页那一瞬可能还没刷新完，给一次缓冲再复查
+                self.log("邮箱里没有待领取的奖励，稍后再确认一次…", LogLevel.INFO)
+                end = time.time() + settle
+                while time.time() < end:
+                    time.sleep(0.5)
+                    if self.vision.find_template("claim_all").ok:
+                        if not self._tap_safe("claim_all"):
+                            self.log("「全部领取」按钮定位失败，放弃领取",
+                                     LogLevel.ERROR)
+                            return False
+                        self.log("已点击「全部领取」，奖励已收进背包", LogLevel.OK)
+                        self._save_result_shot("claimed")
+                        return True
+                self.log("邮箱里什么都没有（「暂无邮件」），没有「全部领取」可点，"
+                         "跳过领奖", LogLevel.INFO)
+                return False
+            time.sleep(0.6)
+        # 两个模板都没匹配上：可能是邮件页没加载出来，也可能按钮位置变了。
+        # 存一张图，方便用户事后核对。
+        self._save_result_shot("mail_page")
+        self.log(f"等了 {timeout:g} 秒，既没看到「全部领取」也没看到「暂无邮件」，"
+                 "未能领取奖励。画面已存到 logs/mail_page.png", LogLevel.WARN)
+        return False
 
     def run(self, server: str = "cn") -> Dict[str, int]:
         self.state = State.RUNNING
@@ -716,6 +972,12 @@ class Redeemer:
         self.stats = {"success": 0, "failed": 0, "skipped": 0}
         background = bool(config.get("window.background_mode", False))
         self.log("===== 开始兑换任务 =====", LogLevel.INFO)
+        # 兑换码要借系统剪贴板传给游戏，先把用户原来的剪贴板存一份，任务结束还回去
+        try:
+            from . import winctrl
+            self._clip_backup = winctrl.get_clipboard_text()
+        except Exception:
+            self._clip_backup = ""
         try:
             # F10 全局热键停止（后台也能用）
             from . import winctrl
@@ -730,52 +992,78 @@ class Redeemer:
                     return self.stats
             else:
                 if not self.activate_window():
-                    self.log("窗口未激活，仍将尝试继续（请确保游戏在前台）", LogLevel.WARN)
+                    # ⚠️ 找不到游戏窗口时**必须终止**，不能继续（2026-11-19 修正）：
+                    # 此时 screen.window_hwnd 是 None → 截图会退化成【整屏截图】，
+                    # 而点击坐标是按【客户区】算的，两者坐标系不一致 →
+                    # 点下去的位置全是错的，会在桌面/别的窗口上乱点。
+                    # 后台模式本来就是这个行为（直接终止），前台也该一致。
+                    self.log("未找到鸣潮游戏窗口，任务终止（不会在桌面上乱点）",
+                             LogLevel.ERROR)
+                    self.log("请确认游戏已启动、窗口标题里含「鸣潮」；"
+                             "也可在「设置」里改窗口标题关键字", LogLevel.WARN)
+                    return self.stats
 
             if not self.open_redeem_panel():
                 self.log("进入兑换界面失败，任务终止", LogLevel.ERROR)
                 return self.stats
 
             pending = codebook.pending(server=server, skip_used=True)
-            # 每日上限：游戏规定每天最多兑换 15 个；只有【兑换成功】才计入。
+            # 每日上限：游戏限的是「今日尝试次数」（弹窗原话「今日尝试次数过于频繁，
+            # 请于服务器时间次日04:00后再尝试」），所以**每提交一次兑换就占一个名额**，
+            # 成功/失败/无效都算。15 这个数字是经验值，可在设置里改。
             daily_limit = int(config.get("redeem.daily_limit", 15) or 0)
             used_today = daily_limiter.count()
             if daily_limit > 0:
                 self.log(
-                    f"今日已成功兑换 {used_today}/{daily_limit} 个"
-                    f"（每天最多 {daily_limit} 个，只有兑换成功才计入）", LogLevel.INFO)
+                    f"今日已尝试兑换 {used_today}/{daily_limit} 次"
+                    f"（每天最多尝试 {daily_limit} 次，成功和失败都占名额）", LogLevel.INFO)
                 if used_today >= daily_limit:
                     self.log(
-                        f"今日兑换上限 {daily_limit} 个已用完，任务不再执行。"
-                        "（无效码、已使用的码不占名额）", LogLevel.WARN)
+                        f"今日兑换次数已达上限 {daily_limit} 次，任务不再执行。"
+                        "剩余兑换码保留在待兑换库，明天可继续", LogLevel.WARN)
                     return self.stats
             interval = float(config.get("redeem.interval_between_codes", 5.0))
             self.log(f"待兑换 {len(pending)} 个码，每个间隔 {interval:g} 秒", LogLevel.INFO)
             for idx, item in enumerate(pending):
                 if self._stop.is_set():
                     break
-                # 每轮都重新检查上限（只有成功才 +1，所以这里动态判断）
+                # 每轮都重新检查上限（尝试一次就 +1，所以这里动态判断）
                 if daily_limit > 0 and daily_limiter.count() >= daily_limit:
-                    self.log(f"今日已达 {daily_limit} 个上限，停止兑换", LogLevel.OK)
+                    self.log(
+                        f"今日已达 {daily_limit} 次上限，停止兑换。"
+                        "剩余兑换码保留在待兑换库", LogLevel.OK)
                     break
                 code = item["code"]
                 outcome = self.redeem_one(code)
                 if outcome == "stopped":
                     break
+                if outcome == "blocked":
+                    # 撞到游戏限流：服务器今天不再受理任何兑换。
+                    # 剩余的码**不标记为已用**，全部留在待兑换库里，明天接着兑。
+                    remaining = len(pending) - idx
+                    self.log(
+                        f"游戏提示「{self.BLOCKED_TEXT}」—— "
+                        f"今天的兑换次数已经用完，任务已暂停。"
+                        f"剩余 {remaining} 个兑换码保留在待兑换库"
+                        "（未标记为已用），服务器时间次日 04:00 后可继续兑换",
+                        LogLevel.ERROR)
+                    self.on_blocked_reached(remaining)
+                    break
                 # 统一在这里计数：无论成功/失败/跳过都只算一次。
                 # 同时回调界面统计框（待兑换 = n - 已出结果数）。
                 if outcome in self.stats:
                     self.stats[outcome] += 1
-                # 只有成功才消耗每日额度
-                if outcome == "success":
-                    total = daily_limiter.record_success(code)
+                # 尝试次数在 redeem_one 提交成功时已经记过了，这里只报进度
+                total = daily_limiter.count()
+                self.log(
+                    f"今日已尝试兑换 {total}/{daily_limit if daily_limit > 0 else '不限'} 次",
+                    LogLevel.INFO)
+                if daily_limit > 0 and total >= daily_limit:
                     self.log(
-                        f"今日已成功兑换 {total}/{daily_limit if daily_limit > 0 else '不限'} 个",
-                        LogLevel.INFO)
-                    if daily_limit > 0 and total >= daily_limit:
-                        self.log(f"今日 {daily_limit} 个上限已达成，剩余码不再尝试", LogLevel.OK)
-                        self.on_daily_limit_reached(total, daily_limit)
-                        break
+                        f"今日 {daily_limit} 次上限已达成，剩余码不再尝试"
+                        "（剩余码保留在待兑换库）", LogLevel.OK)
+                    self.on_daily_limit_reached(total, daily_limit)
+                    break
                 if self.on_result is not None:
                     self.on_result(outcome)
                 if outcome == "failed" and config.get("redeem.stop_on_failure", False):
@@ -787,21 +1075,43 @@ class Redeemer:
                     deadline = time.time() + interval
                     while time.time() < deadline and not self._stop.is_set():
                         time.sleep(0.5)
-            if not self._stop.is_set():
-                self.claim_rewards()
+            # 领奖：**每批兑换跑完都去邮箱看一眼**（用户规则）。
+            # 有「全部领取」就点掉；邮箱是空的（没有可领的）就不点。
+            # 即使中途按了停止 / 撞墙了也要去 —— 成功的码奖励已经发到邮箱，
+            # 不领就是白白浪费。
+            self.claim_rewards()
             self.log(
                 f"===== 任务结束：成功 {self.stats['success']} / 失败 {self.stats['failed']} / 跳过 {self.stats['skipped']} =====",
                 LogLevel.OK,
             )
+        except PermissionError as e:
+            # 权限不足（游戏以管理员运行、工具不是）→ 给一句人话，不打堆栈
+            self.log(f"任务中止：{e}", LogLevel.ERROR)
         except Exception as e:
+            # 带完整堆栈：出错时能直接看出是哪一步炸的（只打 e 的话很难查）
+            import traceback
             self.log(f"任务异常: {e}", LogLevel.ERROR)
+            self.log(traceback.format_exc(), LogLevel.ERROR)
         finally:
+            self._restore_clipboard()
             self._reset_mode()
             if self._hotkey is not None:
                 self._hotkey.stop()
                 self._hotkey = None
             self.state = State.IDLE
         return self.stats
+
+    def _restore_clipboard(self) -> None:
+        """把用户原来的剪贴板内容还回去（别把人家剪的东西弄丢了）。"""
+        if not self._clip_backup:
+            return
+        try:
+            from . import winctrl
+            if winctrl.get_clipboard_text() != self._clip_backup:
+                winctrl.set_clipboard_text(self._clip_backup)
+                self.log("已把你原来的剪贴板内容还回去", LogLevel.INFO)
+        except Exception:
+            pass
 
 
 # 预览/截图辅助：给 GUI 调用
@@ -841,15 +1151,22 @@ def snapshot(path: Path, detail: dict | None = None) -> bool:
             info["target"] = f"鸣潮游戏窗口（{win.title}）"
 
     ok = s.save(path)
-    info["method"] = getattr(winctrl, "LAST_CAPTURE_METHOD", "none") if s.window_hwnd else "screen"
-    if s.window_hwnd and ok and info["method"] == "dxcam":
-        info["warning"] = (
-            "窗口直抓不可用（多半是游戏以管理员运行、工具不是），已回退为抓屏；"
-            "画面可能被前面的窗口挡住。请右键「启动工具.bat」→ 以管理员身份运行。"
-        )
+    method = getattr(winctrl, "LAST_CAPTURE_METHOD", "none") if s.window_hwnd else "screen"
+    reason = getattr(winctrl, "LAST_CAPTURE_REASON", "") if s.window_hwnd else ""
+    info["method"] = method
+    if s.window_hwnd:
+        if method in ("failed", "blocked"):
+            # 抓不到干净画面时**绝不返回一张可能是遮挡物的图片**，
+            # 否则用户会以为程序认错了画面，实际上是截图源错了。
+            info["error"] = reason or "无法捕获游戏画面。"
+            return False
+        if method == "dxcam":
+            info["warning"] = (
+                "窗口直抓不可用，已回退为「抓屏」方式（画面可信，"
+                "但要求游戏窗口没有被其它窗口遮挡）。")
     if not ok:
         info["error"] = (
             "截图失败：窗口画面无法捕获。请确认游戏未最小化、系统未锁屏；"
-            "若游戏是管理员权限，请以管理员身份运行「启动工具.bat」。"
+            "若游戏是管理员权限，请以管理员身份运行本程序。"
         )
     return ok

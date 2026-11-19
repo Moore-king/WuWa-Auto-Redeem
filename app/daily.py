@@ -1,29 +1,69 @@
 # -*- coding: utf-8 -*-
-"""每日兑换上限计数（游戏限制：每天最多兑换 15 个兑换码）。
+"""每日兑换尝试次数计数（游戏限制：每天最多尝试兑换 15 次）。
 
-规则（用户明确要求）：
-  - 每天最多成功兑换 15 个兑换码；
-  - **只有兑换成功才计入上限**，无效/已使用/已过期都不占名额；
-  - 计数按【自然日】跨程序重启保留（当天重启程序不会把已用的名额清零）；
-  - 过了零点自动归零。
+规则（**按游戏提示推断，作者并不完全确定游戏官方的精确口径**）：
+  - 游戏弹窗原话是「今日**尝试**次数过于频繁，请于服务器时间次日04:00后再尝试」
+    —— 限的是**尝试次数**，不是成功次数。所以这里**每提交一次兑换就 +1**，
+    无论这一码最后是成功、无效、已使用还是已过期。
+    （早期版本只统计「兑换成功」，导致撞墙时界面还显示 0/15，
+      程序以为还有额度继续兑换，结果被服务器拒绝 —— 已修正。）
+  - 计数按**服务器日**跨程序重启保留（当天重启程序不会把已用的名额清零）；
+    过了服务器日切点（**04:00**）自动归零。
+
+⚠️ 日切点必须是 **04:00** 而不是自然日 00:00（用户 2026-11-19 明确要求）：
+  游戏服务器的一天是 [04:00, 次日 04:00)。用户凌晨 2 点看到的计数，
+  属于「前一天」那个服务器日，04:00 一到就该清零 ——
+  如果按 00:00 归零，凌晨 2 点的计数会一直挂到当天 24:00，
+  用户第二天打开软件看到的还是旧数字（这正是被报的那个 bug）。
+  所以这里的「今天」= **服务器日**：本地时间 < 04:00 算作前一天。
+
+  - **15 这个数字是经验值**，不是官方文档写死的。作者曾见过某一天
+    15 个兑换码连续兑换成功，就按 15 取。可在设置里改
+    （设置 → 每日兑换上限(个)），填 0 表示不限。
 
 数据文件：data/daily_usage.json
   { "2026-11-18": { "count": 7, "codes": ["ABC", "DEF"] } }
+  （key 是**服务器日**的日期字符串）
 """
 from __future__ import annotations
 
 import json
 import threading
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Dict, List, Optional
 
 from .paths import ROOT  # 打包成 exe 后也能定位到数据目录
 USAGE_PATH = ROOT / "data" / "daily_usage.json"
 
+# 服务器日切点（小时）—— 与 app/blocked.py 的 RESET_HOUR 保持一致
+RESET_HOUR = 4
+
+
+def server_day(moment: Optional[datetime] = None) -> str:
+    """返回某一时刻所属的**服务器日**的日期字符串。
+
+    服务器的一天是 [04:00, 次日 04:00)：
+      - 04:00 ~ 23:59  → 当天
+      - 00:00 ~ 03:59  → **前一天**（还没到日切点，仍算昨天的额度）
+    """
+    m = moment or datetime.now()
+    if m.hour < RESET_HOUR:
+        m = m - timedelta(days=1)
+    return m.strftime("%Y-%m-%d")
+
+
+def next_reset_at(moment: Optional[datetime] = None) -> datetime:
+    """给定时刻，返回它之后的第一个 04:00（服务器日切点）。"""
+    m = moment or datetime.now()
+    candidate = m.replace(hour=RESET_HOUR, minute=0, second=0, microsecond=0)
+    if candidate <= m:
+        candidate += timedelta(days=1)
+    return candidate
+
 
 class DailyLimiter:
-    """按天统计"兑换成功"次数的上限器。"""
+    """按**服务器日**统计"兑换尝试次数"的上限器。"""
 
     def __init__(self, path: Path = USAGE_PATH):
         self.path = path
@@ -59,10 +99,11 @@ class DailyLimiter:
     # ---------- 计数 ----------
     @staticmethod
     def today() -> str:
-        return datetime.now().strftime("%Y-%m-%d")
+        """当前的**服务器日**key（04:00 之前算前一天）。"""
+        return server_day()
 
     def count(self, day: Optional[str] = None) -> int:
-        """某天已成功兑换的数量（默认今天）。"""
+        """某服务器日已尝试兑换的数量（默认当前服务器日）。"""
         key = day or self.today()
         with self._lock:
             return int(self._data.get(key, {}).get("count", 0))
@@ -72,8 +113,12 @@ class DailyLimiter:
         with self._lock:
             return list(self._data.get(key, {}).get("codes", []))
 
-    def record_success(self, code: str, day: Optional[str] = None) -> int:
-        """记一次兑换成功，返回当日累计数量。同一个码不重复计数。"""
+    def record_attempt(self, code: str, day: Optional[str] = None) -> int:
+        """记一次兑换尝试，返回当日累计数量。同一个码同一天不重复计数。
+
+        为什么叫「尝试」而不是「成功」：游戏限的是尝试次数
+        （弹窗原话「今日尝试次数过于频繁」），失败/无效的码同样占名额。
+        """
         key = day or self.today()
         code = (code or "").strip()
         with self._lock:
@@ -86,11 +131,29 @@ class DailyLimiter:
             self._save()
             return int(rec["count"])
 
+    # 兼容旧名：早期版本把"记一次"叫 record_success，实际记的是尝试次数。
+    # 保留别名免得外部脚本/旧文档里的调用直接断掉。
+    record_success = record_attempt
+
     def remaining(self, limit: int) -> int:
-        """今天还能成功兑换多少个（limit<=0 表示不限）。"""
+        """当前服务器日还能尝试兑换多少个（limit<=0 表示不限）。"""
         if limit <= 0:
             return -1
         return max(0, limit - self.count())
+
+    def reset_at(self) -> datetime:
+        """当前服务器日的下一次重置时刻（= 之后的第一个 04:00）。"""
+        return next_reset_at()
+
+    def prune(self, keep_days: int = 7) -> None:
+        """删掉太老的服务器日记录（数据文件别无限膨胀）。"""
+        cutoff = (datetime.now() - timedelta(days=max(1, keep_days))).strftime("%Y-%m-%d")
+        with self._lock:
+            old = [k for k in self._data if k < cutoff]
+            if old:
+                for k in old:
+                    self._data.pop(k, None)
+                self._save()
 
     def reset(self, day: Optional[str] = None) -> None:
         key = day or self.today()

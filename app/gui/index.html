@@ -25,7 +25,7 @@
       </nav>
       <div class="sidebar-foot">
         <span class="dot"></span><span id="svcStatus">服务运行中</span>
-        <span class="ver">v1.2</span>
+        <span class="ver" id="verLabel">v0.3.0</span>
       </div>
     </aside>
 
@@ -43,10 +43,23 @@
 
         <div class="control-card">
           <div id="modeBar" class="mode-bar">当前模式：前台（游戏需在前台）</div>
+
+          <!-- 撞到游戏限流时的醒目提示（默认隐藏，命中后显示；重启后仍在，直到次日04:00） -->
+          <div id="blockBanner" class="block-banner" hidden>
+            <span class="block-ico">⛔</span>
+            <div class="block-body">
+              <div class="block-title">今日兑换次数已用完，任务已暂停</div>
+              <div class="block-text" id="blockText"></div>
+              <div class="block-actions">
+                <button id="btnBlockDismiss" class="btn btn-mini">仍要尝试（忽略此提示）</button>
+              </div>
+            </div>
+          </div>
+          <div id="healthBar" class="health-bar">正在检测真后台能力…</div>
           <div class="input-group">
             <textarea id="codeInput" rows="4" placeholder="每行一个兑换码，例如：&#10;WUTHERINGGIFT&#10;ABC123XYZ&#10;DEF456UVW"></textarea>
           </div>
-          <p class="format-hint">格式：每行一个，也可用空格、逗号或分号分隔；程序会自动去除空格和重复码，已用、过期的码自动跳过。</p>
+          <p class="format-hint">格式：每行一个，也可用空格、逗号或分号分隔；程序会自动去除空格和重复码，已用、过期的码自动跳过。<br>兑换时程序会把整串码写进<b>系统剪贴板</b>，再点游戏输入框右端的<b>粘贴小图标</b>，一次填入 —— 不会一个字母一个数字地敲。任务结束会把你原来的剪贴板内容还回去。</p>
           <details class="advanced-expiry">
             <summary>有效期设置（选填，一般不用填）</summary>
             <div class="expiry-row">
@@ -59,28 +72,75 @@
             <button id="btnRedeemNow" class="btn btn-primary">▶ 立即兑换</button>
             <button id="btnStop" class="btn btn-ghost" disabled>■ 停止</button>
           </div>
+          <p class="lib-hint" id="redeemHint">
+            <span id="redeemHintText">输入框留空也可以点 —— 会直接兑换<b>待兑换库</b>里已有的码。</span>
+          </p>
           <div class="stat-row">
-            <div class="stat stat-success"><span class="stat-num" id="statSuccess">0</span><span class="stat-label ok">成功</span></div>
-            <div class="stat stat-failed"><span class="stat-num" id="statFailed">0</span><span class="stat-label err">失败</span></div>
-            <div class="stat stat-skipped"><span class="stat-num" id="statSkipped">0</span><span class="stat-label warn">跳过</span></div>
-            <div class="stat stat-pending"><span class="stat-num" id="statPending">0</span><span class="stat-label">待兑换</span></div>
-            <div class="stat stat-limit">
+            <div class="stat stat-success" title="成功 = 游戏提示「兑换成功」，奖励已进游戏邮箱">
+              <span class="stat-num" id="statSuccess">0</span><span class="stat-label ok">成功</span>
+              <span class="stat-tip">兑换成功<br>奖励已进邮箱</span>
+            </div>
+            <div class="stat stat-failed" title="失败 = 无效兑换码 / 兑换码已过期（码本身有问题，换一个码继续）">
+              <span class="stat-num" id="statFailed">0</span><span class="stat-label err">失败</span>
+              <span class="stat-tip">无效码 / 已过期<br>码本身有问题</span>
+            </div>
+            <div class="stat stat-skipped" title="跳过 = 该兑换码已使用过 / 已兑换过同类奖励（不是错误，不需要重试）">
+              <span class="stat-num" id="statSkipped">0</span><span class="stat-label warn">跳过</span>
+              <span class="stat-tip">已使用 / 同类奖励<br>不是错误</span>
+            </div>
+            <div class="stat stat-pending" title="待兑换 = 本批还没出结果的码数（全部处理完就归零）">
+              <span class="stat-num" id="statPending">0</span><span class="stat-label">待兑换</span>
+              <span class="stat-tip">本批还没出结果<br>处理完归零</span>
+            </div>
+            <div class="stat stat-limit" title="今日次数 = 今天已提交的兑换次数（成功失败都算一次），跨重启保留">
               <span class="stat-num" id="statDaily">0/15</span>
-              <span class="stat-label">今日额度</span>
+              <span class="stat-label">今日次数</span>
               <span class="stat-bar"><i id="dailyBar"></i></span>
             </div>
           </div>
-          <p class="limit-hint" id="dailyHint">
-            每天最多兑换 <b id="limitNum">15</b> 个码，<b>只有兑换成功才计入额度</b>（无效码、已使用的码不占名额）。
-            每个码之间自动间隔 <b id="intervalNum">5</b> 秒。额度跨程序重启保留，第二天自动清零。
+          <p class="stat-legend">
+            <b class="lg-ok">成功</b>＝游戏提示「兑换成功」，奖励已进邮箱；
+            <b class="lg-err">失败</b>＝无效兑换码 / 兑换码已过期（<em>码本身有问题</em>，换个码继续）；
+            <b class="lg-warn">跳过</b>＝该兑换码已使用过 / 已兑换过同类奖励（<em>不是错误</em>，不用重试）；
+            <b class="lg-pending">待兑换</b>＝本批还没出结果的码数。
           </p>
+          <p class="limit-hint" id="dailyHint">
+            每天最多提交 <b id="limitNum">15</b> 次兑换（<b>成功和失败都算一次</b>，
+            无效码、已使用的码同样占名额）。
+            每个码之间自动间隔 <b id="intervalNum">5</b> 秒。计数跨程序重启保留，
+            <b>每天服务器时间 04:00 自动清零</b>（游戏服务器的一天从 04:00 开始）。
+            下次清零：<b id="dailyReset">—</b>
+          </p>
+          <p class="limit-note">
+            <b>关于这个次数：</b>游戏弹窗的原话是「今日尝试次数过于频繁，请于服务器时间次日 04:00 后再尝试」，
+            但官方并未公开确切的每日上限数字，<b>15 是作者根据实测取的经验值</b>
+            （曾有一天 15 个码连续兑换成功）。若你实测到的上限不同，可在「设置」里改
+            「每日兑换上限(个)」，填 0 表示不限。程序识别到限流提示时会自动暂停，
+            剩余兑换码保留在待兑换库里，不会丢失。
+          </p>
+        </div>
+
+        <!-- 待兑换库：程序手头真正待兑换的码（撞墙时也保留在这里） -->
+        <div class="card pending-card">
+          <div class="card-head">
+            <h3>待兑换库 <span class="count-pill mini" id="pendingCount">0 个待兑换</span></h3>
+            <div class="head-tools">
+              <input type="text" id="pendingSearch" class="mini-search" placeholder="搜索待兑换码…">
+              <button id="btnClearPending" class="btn btn-mini">清空待兑换库</button>
+            </div>
+          </div>
+          <p class="pending-hint">
+            这里就是程序<b>下一次兑换会用的码库</b>。粘贴新码会<b>并入</b>它（不会清掉原有的）；
+            兑换成功的码自动移出，<b>撞墙时被限流中断的码会原样留在这里</b>（不会丢失）。
+          </p>
+          <div id="pendingList" class="pending-list"><span class="muted">暂无待兑换码</span></div>
         </div>
 
         <div class="log-card">
           <div class="card-head">
             <h3>运行日志</h3>
             <div class="head-tools">
-              <button id="btnFloatLog" class="btn btn-mini" title="在游戏画面上悬浮显示日志（可拖动、缩放、滚轮翻历史、右键菜单）">▣ 悬浮窗</button>
+              <button id="btnFloatLog" class="btn btn-mini" title="在游戏画面上悬浮显示日志（点击穿透，不打断游戏）">🪟 悬浮窗</button>
               <button id="btnClearLog" class="btn btn-mini">清空显示</button>
             </div>
           </div>
@@ -101,15 +161,36 @@
         <div class="notice">
           <span class="notice-ico">ⓘ</span>
           <div>
-            兑换成功、已使用、已过期的码会自动记在这里，<strong>下次兑换会自动跳过</strong>。
+            每次兑换的结果都会自动记在这里，<strong>下次兑换会自动跳过</strong>。
             忘记某个码用没用过，来这里搜一下即可。要兑换新码请到左侧「自动兑换」页粘贴。
+          </div>
+        </div>
+
+        <!-- 颜色图例：说明每种颜色对应哪种兑换结果 -->
+        <div class="legend-card">
+          <div class="legend-title">颜色对照（每个码按游戏给出的结果着色）</div>
+          <div class="legend-items">
+            <span class="legend-item lg-ok"><i class="dot"></i>绿色 ＝ <b>兑换成功</b>：奖励已进邮箱</span>
+            <span class="legend-item lg-used"><i class="dot"></i>蓝色 ＝ <b>已使用</b>：这个码之前被兑过了</span>
+            <span class="legend-item lg-typeused"><i class="dot"></i>紫色 ＝ <b>同类奖励</b>：码有效，但同类奖品已拿过</span>
+            <span class="legend-item lg-expired"><i class="dot"></i>橙色 ＝ <b>已过期</b>：超过有效期了</span>
+            <span class="legend-item lg-invalid"><i class="dot"></i>红色 ＝ <b>无效兑换码</b>：码本身不存在/写错了</span>
+          </div>
+          <div class="legend-foot">
+            统计框对应关系：<b class="lg-ok">成功</b>＝绿色；
+            <b class="lg-warn">跳过</b>＝蓝色 + 紫色（不是错误）；
+            <b class="lg-err">失败</b>＝橙色 + 红色（码本身有问题）。
+            全部结果都会自动跳过，不会重复浪费每日额度。
           </div>
         </div>
 
         <div class="card">
           <div class="card-head">
             <h3>已使用兑换码列表</h3>
-            <button id="btnClearUsed" class="btn btn-mini">清空已用</button>
+            <div class="head-tools">
+              <span class="count-pill mini" id="usedStatMini">—</span>
+              <button id="btnClearUsed" class="btn btn-mini">清空已用</button>
+            </div>
           </div>
           <div class="used-toolbar"><input type="text" id="usedSearch" placeholder="搜索兑换码…"></div>
           <div id="usedList" class="used-list"><span class="muted">暂无已使用兑换码</span></div>
@@ -165,6 +246,11 @@
             勾选后，程序会<strong>单独截取鸣潮游戏窗口</strong>来识别按钮，并把点击和输入
             <strong>以消息方式直接投递到游戏窗口</strong>——全程<strong>不占用你的鼠标键盘</strong>。
             你前台可以正常上网、看视频、全屏打游戏，程序在后台自己跑。<br><br>
+            <b>兑换码怎么进去的：</b>程序把整串兑换码写进<b>系统剪贴板</b>，
+            再点游戏输入框右端那个<b>剪贴板小图标</b>，由游戏自己从剪贴板粘贴 ——
+            一次到位，不会一个字母一个数字地敲，也不会多出多余字符。
+            程序<b>不会</b>去点输入框本身，也<b>不会</b>退回逐字符输入；
+            万一粘贴没生效，会直接跳过这个码并在日志里说明原因。<br><br>
             <b>限制：</b>游戏窗口<strong>不能最小化</strong>，系统也不能锁屏；
             如果游戏是「以管理员身份运行」的，工具也需要管理员权限，否则 Windows 会拦截截图和投递。<br><br>
             <span class="guide-dim">输入方式目前只有「消息投递」这一种：它只往游戏窗口发窗口消息，
@@ -175,6 +261,51 @@
         <div class="notice">
           <span class="notice-ico">⚠</span>
           <div>请遵守游戏用户协议，本工具仅用于个人便捷领取官方公开兑换码。若出现异常请调大延时、降低匹配阈值或补齐模板。</div>
+        </div>
+
+        <!-- 关于：反馈渠道 + 版权 + 版本 + 检查更新 -->
+        <div class="about-card">
+          <div class="about-title">关于</div>
+
+          <div class="about-row">
+            <div class="about-ico" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor"
+                   stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M4 5h16v11H8l-4 4z"/>
+                <path d="M8 10l2.4 2.2L16 7.5"/>
+              </svg>
+            </div>
+            <div class="about-txt">
+              <strong>提供反馈</strong>
+              <small>遇到识别不准、兑换失败等问题？加 QQ 反馈，或到 GitHub 提 Issue。</small>
+            </div>
+            <button class="btn btn-mini about-btn" id="btnFeedback">提供反馈</button>
+          </div>
+
+          <div class="about-row">
+            <div class="about-ico" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor"
+                   stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="12" cy="12" r="9"/>
+                <path d="M12 11v5"/>
+                <path d="M12 7.6v.5"/>
+              </svg>
+            </div>
+            <div class="about-txt">
+              <strong>关于</strong>
+              <small id="aboutCopyright">© 版权所有 2026, Moore-king. 当前版本 v0.3.0</small>
+            </div>
+            <button class="btn btn-mini about-btn" id="btnCheckUpdate">检查更新</button>
+          </div>
+
+          <div class="about-links">
+            <a class="about-link" id="linkGithub" href="https://github.com/Moore-king/wwautocode"
+               target="_blank" rel="noopener noreferrer">GitHub 源码</a>
+            <span class="about-dot">·</span>
+            <button class="about-link linklike" id="btnCopyQQ">QQ 2132661428</button>
+            <span class="about-dot">·</span>
+            <span class="about-note" id="aboutNote">开发中版本，接口随时可能调整</span>
+          </div>
         </div>
       </section>
     </main>

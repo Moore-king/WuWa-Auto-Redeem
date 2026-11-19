@@ -4,5 +4,7 @@ build/
 dist/
 logs/
 data/daily_usage.json
+data/floatlog_state.json
 .webview-data/
 .browser-profile/
+assets/templates/_preview.png

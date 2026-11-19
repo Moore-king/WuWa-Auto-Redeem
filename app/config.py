@@ -9,7 +9,7 @@ from typing import Any, Dict
 
 import yaml
 
-from .paths import ROOT  # 打包成 exe 后也能定位到数据目录
+ROOT = Path(__file__).resolve().parent.parent
 CONFIG_PATH = ROOT / "config.yaml"
 DEFAULT_CONFIG_PATH = ROOT / "config.default.yaml"
 
@@ -22,12 +22,14 @@ DEFAULTS: Dict[str, Any] = {
         "delay_after_input": 0.35,      # 输入兑换码后的等待秒数
         "per_code_timeout": 12,         # 单个兑换码最长处理秒数
         "interval_between_codes": 5.0,  # 每个兑换码之间的间隔秒数（游戏要求，默认5秒）
-        "daily_limit": 15,             # 每天最多兑换多少个码（游戏规定15个）；只有兑换成功才计入
+        "daily_limit": 15,             # 每天最多提交多少次兑换（游戏限「尝试次数」）；15 是经验值，0=不限
         "scroll_down_steps": 6,         # 进入其他设置页后向下滚动的格数（找底部兑换码入口）
         "stop_on_failure": False,       # 遇到失败是否停止
         "recognition_threshold": 0.82,  # 模板匹配阈值
-        "use_clipboard": True,          # 用剪贴板粘贴兑换码（更稳，避免输入法）
-        "auto_claim_mail": True,        # 兑换结束后自动去邮件领取奖励
+        # 兑换码一律走「剪贴板 + 游戏自带粘贴图标」自动完成，无需开关
+        "auto_claim_mail": True,        # 每批兑换跑完都去邮箱点「全部领取」（没有就不点）
+        "claim_wait_timeout": 15,        # 领奖时最多等多少秒让邮件页渲染出「全部领取」/「暂无邮件」
+        "claim_settle_delay": 3,         # 判定「暂无邮件」后，再等几秒复查一次（防页面刚开的误判）
     },
     # 窗口与截图
     "window": {

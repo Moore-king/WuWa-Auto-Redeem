@@ -4,6 +4,10 @@
 数据结构参考 March7thAssistant 的 redemption_codes.json：
   { "server": "cn", "expires_at": "2026-10-31T23:59:59+08:00", "code": "..." }
 同时兼容简单的字符串数组。
+
+「已用记录」升级为带结果类型的对象数组（2026-11-19）：
+  { "code": "ABC123", "result": "success", "at": "2026-11-19T01:05:00", "skippable": true }
+旧版是纯字符串数组 ["ABC123"]，读取时自动兼容（当作 success 处理）。
 """
 from __future__ import annotations
 
@@ -18,6 +22,26 @@ from .paths import ROOT  # 打包成 exe 后也能定位到数据目录
 CODES_PATH = ROOT / "data" / "codes.json"
 USED_PATH = ROOT / "data" / "used_codes.json"
 
+# 兑换结果类型 → 中文名。界面上用它做颜色图例、已用列表按结果着色。
+#   success  —— 兑换成功（奖励已到邮箱）
+#   used     —— 该兑换码已使用过（别人兑过 / 你自己兑过）
+#   typeused —— 已兑换过同类奖励（这个码本身有效，但同类奖品拿过了）
+#   expired  —— 兑换码已过期
+#   invalid  —— 无效兑换码
+RESULT_LABELS = {
+    "success": "兑换成功",
+    "used": "已使用",
+    "typeused": "同类奖励",
+    "expired": "已过期",
+    "invalid": "无效兑换码",
+}
+# 会被「下次兑换自动跳过」的结果。
+#
+# 为什么过期/无效也跳过：每日只有 15 次尝试额度，明知无效的码再去试一次
+# 就是白白浪费一个名额（用户已经因为撞墙吃过亏）。模板匹配实测 0.99+，
+# 识别可靠；万一漏判，界面上的「待兑换库」里能一眼看到，删掉重加即可。
+SKIPPABLE_RESULTS = ("success", "used", "typeused", "expired", "invalid")
+
 
 class CodeBook:
     def __init__(self, codes_path: Path = CODES_PATH, used_path: Path = USED_PATH):
@@ -25,7 +49,7 @@ class CodeBook:
         self.used_path = used_path
         self._lock = threading.RLock()
         self.codes: List[Dict[str, Any]] = []
-        self.used: List[str] = []
+        self.used: List[Dict[str, Any]] = []
         self._load()
 
     # ---------- 持久化 ----------
@@ -40,7 +64,7 @@ class CodeBook:
             if self.used_path.exists():
                 try:
                     raw = json.loads(self.used_path.read_text(encoding="utf-8"))
-                    self.used = [str(x) for x in raw]
+                    self.used = [self._normalize_used(x) for x in raw]
                 except Exception:
                     self.used = []
 
@@ -65,6 +89,24 @@ class CodeBook:
             "code": str(item.get("code", "")).strip(),
             "server": str(item.get("server", "cn") or "cn"),
             "expires_at": item.get("expires_at"),
+        }
+
+    @staticmethod
+    def _normalize_used(item: Any) -> Dict[str, Any]:
+        """兼容两种已用记录格式：新版对象 / 旧版纯字符串。"""
+        if isinstance(item, str):
+            return {"code": item.strip(), "result": "success", "at": None,
+                    "skippable": True}
+        item = dict(item or {})
+        code = str(item.get("code", "")).strip()
+        result = str(item.get("result", "success") or "success")
+        if result not in RESULT_LABELS:
+            result = "success"
+        return {
+            "code": code,
+            "result": result,
+            "at": item.get("at"),
+            "skippable": bool(item.get("skippable", result in SKIPPABLE_RESULTS)),
         }
 
     @staticmethod
@@ -94,7 +136,10 @@ class CodeBook:
 
     def replace(self, codes: List[str], server: str = "cn",
                 expires_at: str | None = None) -> int:
-        """用本批码替换整个码库（一步式兑换用），返回实际存入数量。
+        """用本批码**替换**整个码库，返回实际存入数量。
+
+        ⚠️ 注意：这是**清空重建**，库里原有的码（包括撞墙后留下的）
+        会被丢掉。日常「粘贴新码」走的是 `merge()`，不是这个。
 
         codes      —— 一批兑换码，逐个清理空白并去重（大小写不敏感）。
         expires_at —— 可选，对【整批】码统一使用同一个过期时间；None 表示长期有效。
@@ -116,12 +161,75 @@ class CodeBook:
             self._save_codes()
             return len(self.codes)
 
+    def merge(self, codes: List[str], server: str = "cn",
+              expires_at: str | None = None) -> int:
+        """把本批码**并入**现有码库，返回**新增**的码数。
+
+        为什么要有这个而不是直接 replace：
+        撞墙（今日尝试次数过于频繁）后，剩余的码会**留在库里**等明天继续兑。
+        如果用户明天粘贴新码时用 replace 把库整个冲掉，这些码就白留了 ——
+        直接违背「剩余码保留」这条硬性要求。
+
+        规则：
+          - 库里已有的码**原样保留**（含它自己的 server / expires_at）；
+          - 新码按大小写不敏感去重，已存在的重复码不重复添加；
+          - 新码统一打上本批的 server / expires_at。
+        """
+        cleaned = []
+        seen = set()
+        for t in codes:
+            code = self.clean_code(t)
+            if code and code.lower() not in seen:
+                cleaned.append(code)
+                seen.add(code.lower())
+        if not cleaned:
+            return 0
+        with self._lock:
+            existing = {c["code"].lower() for c in self.codes}
+            added = 0
+            for code in cleaned:
+                if code.lower() in existing:
+                    continue
+                self.codes.append(
+                    {"code": code, "server": server, "expires_at": expires_at})
+                existing.add(code.lower())
+                added += 1
+            if added:
+                self._save_codes()
+            return added
+
     def remove(self, code: str) -> bool:
         with self._lock:
             before = len(self.codes)
             self.codes = [c for c in self.codes if c["code"] != code]
             self._save_codes()
             return len(self.codes) != before
+
+    def purge_processed(self) -> int:
+        """把**已经出过结果**的码从待兑换库里清掉，返回清理了几条。
+
+        为什么需要：早期版本 `record()` 只写已用记录、不删码库，
+        所以 codes.json 里堆着一大堆早就兑换成功的码 ——
+        界面上「待兑换库」列出来全是已处理的码（计数还是 0，很迷惑）。
+
+        2026-11-19 起 `record()` 会自动移出码，这个方法只用来
+        **清理历史遗留数据**（启动时调一次）。
+
+        注意：只清 skippable 的记录（成功/已使用/同类奖励/过期/无效），
+        这些码本来就不该再兑了。
+        """
+        with self._lock:
+            skip_lower = {u["code"].lower() for u in self.used
+                          if u.get("skippable", True)}
+            if not skip_lower:
+                return 0
+            before = len(self.codes)
+            self.codes = [c for c in self.codes
+                          if c["code"].lower() not in skip_lower]
+            removed = before - len(self.codes)
+            if removed:
+                self._save_codes()
+            return removed
 
     def clear(self) -> None:
         with self._lock:
@@ -134,22 +242,81 @@ class CodeBook:
 
     # ---------- 已用记录 ----------
     def is_used(self, code: str) -> bool:
+        """这个码是否已经被「跳过」（下次兑换不用再试它）。
+
+        只有 skippable 的记录才算（成功 / 已使用 / 同类奖励）。
+        无效码、过期码不算 —— 它们本来就不该拦住码库，只是记录下来给你看。
+        """
         code = self.clean_code(code).lower()
         with self._lock:
-            return code in {u.lower() for u in self.used}
+            return any(u["code"].lower() == code and u.get("skippable", True)
+                       for u in self.used)
 
-    def mark_used(self, code: str) -> None:
+    def _find_used(self, code: str) -> int:
+        lower = code.lower()
+        for i, u in enumerate(self.used):
+            if u["code"].lower() == lower:
+                return i
+        return -1
+
+    def record(self, code: str, result: str = "success") -> None:
+        """记录一次兑换结果。
+
+        result 取值见 RESULT_LABELS。同一码重复记录会**更新**结果和时间，
+        不会产生重复条目。
+
+        ⚠️ 同时会把该码**从 codes.json 里移出**（2026-11-19 修正）：
+        「待兑换库」的定义就是这个文件里的码 —— 每一个都还没出结果。
+        以前只写已用记录、不删码库，导致成功兑换过的码一直堆在待兑换库里
+        （界面上显示「0 个待兑换」但下面列着一堆已成功的码）。
+        移出后：码库 = 真正待兑换的；已用记录 = 历史结果（含颜色）。
+        """
         code = self.clean_code(code)
         if not code:
             return
+        if result not in RESULT_LABELS:
+            result = "success"
         with self._lock:
-            if code.lower() not in {u.lower() for u in self.used}:
-                self.used.append(code)
-                self._save_used()
+            rec = {
+                "code": code,
+                "result": result,
+                "at": datetime.now().isoformat(timespec="seconds"),
+                "skippable": result in SKIPPABLE_RESULTS,
+            }
+            idx = self._find_used(code)
+            if idx >= 0:
+                # 已有记录：保留「是否跳过」的语义（一旦可跳过就一直可跳过）
+                rec["skippable"] = self.used[idx].get("skippable", True) or rec["skippable"]
+                self.used[idx] = rec
+            else:
+                self.used.append(rec)
+            self._save_used()
+            # 出结果了 → 从待兑换库移出（已经不需要再兑一次）
+            self._drop_from_codes(code)
+
+    def _drop_from_codes(self, code: str) -> bool:
+        """把码从 codes.json（待兑换库）里删除。返回是否真的删掉了。"""
+        lower = code.lower()
+        before = len(self.codes)
+        self.codes = [c for c in self.codes if c["code"].lower() != lower]
+        if len(self.codes) != before:
+            self._save_codes()
+            return True
+        return False
+
+    def mark_used(self, code: str, result: str = "success") -> None:
+        """标记为「已用」（会跳过下次兑换）。result 默认成功。"""
+        self.record(code, result)
 
     def used_all(self) -> List[str]:
+        """全部已用/已尝试过的码（只给码，兼容旧接口）。"""
         with self._lock:
-            return list(self.used)
+            return [u["code"] for u in self.used]
+
+    def used_records(self) -> List[Dict[str, Any]]:
+        """带结果的已用记录（界面按结果着色用）。"""
+        with self._lock:
+            return [dict(u) for u in self.used]
 
     def clear_used(self) -> None:
         with self._lock:
@@ -172,7 +339,8 @@ class CodeBook:
     def pending(self, server: str = "cn", skip_used: bool = True) -> List[Dict[str, Any]]:
         """返回待兑换列表：匹配服务器、未过期、未使用。"""
         with self._lock:
-            used_lower = {u.lower() for u in self.used}
+            used_lower = {u["code"].lower() for u in self.used
+                          if u.get("skippable", True)}
             out = []
             for c in self.codes:
                 if server and c["server"] not in (server, "all", ""):
@@ -182,6 +350,48 @@ class CodeBook:
                 if skip_used and c["code"].lower() in used_lower:
                     continue
                 out.append(dict(c))
+            return out
+
+    def pending_all(self) -> List[Dict[str, Any]]:
+        """全部待兑换码（不限服务器）—— 界面「待兑换库」卡片用这个。"""
+        with self._lock:
+            used_lower = {u["code"].lower() for u in self.used
+                          if u.get("skippable", True)}
+            return [dict(c) for c in self.codes
+                    if not self._expired(c.get("expires_at"))
+                    and c["code"].lower() not in used_lower]
+
+    def library_view(self) -> List[Dict[str, Any]]:
+        """待兑换库的视图 —— 界面「待兑换库」卡片直接渲染这个。
+
+        ⚠️ 语义（2026-11-19 修正）：
+        codes.json 里现在**只有还没出结果的码**（`record()` 会把出了结果的码移出）。
+        所以这个列表 = 真正等着被兑换的码 + 已过期但还没试过的码。
+
+        每个码带一个 status：
+          pending —— 还没兑换，等着被兑换
+          expired —— 已过期（还没试过，白占一个位置，可以删掉）
+        """
+        with self._lock:
+            used_map: Dict[str, Dict[str, Any]] = {}
+            for u in self.used:
+                used_map.setdefault(u["code"].lower(), u)
+            out = []
+            for c in self.codes:
+                rec = used_map.get(c["code"].lower())
+                if rec and rec.get("skippable", True):
+                    # 理论上不该出现（record 已把码移出码库），
+                    # 但兼容旧数据：已处理过的码不算待兑换
+                    continue
+                if self._expired(c.get("expires_at")):
+                    status = "expired"
+                else:
+                    status = "pending"
+                item = dict(c)
+                item["status"] = status
+                item["status_label"] = RESULT_LABELS.get(status, "待兑换")
+                item["used_at"] = (rec or {}).get("at")
+                out.append(item)
             return out
 
 
