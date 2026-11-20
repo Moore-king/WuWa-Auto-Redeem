@@ -199,12 +199,13 @@ class AppState:
         return self._float
 
     def _float_show(self, force: bool = False) -> None:
-        """任务开始时弹出悬浮窗（force=True 时忽略配置强制显示）。"""
+        """显示悬浮窗。
+
+        force=True  = 手动打开（界面按钮），一定生效；
+        force=False = 任务开始时自动打开，受设置 `ui.floatlog_auto_show` 控制。
+        """
         if not self._float_ok or FloatingLog is None:
             return
-        if not force and not bool(config.get("ui.floating_log", True)):
-            return
-        # v0.7.0：任务开始时是否自动弹出，可单独关掉（总开关 ui.floating_log 仍要开）
         if not force and not bool(config.get("ui.floatlog_auto_show", True)):
             return
         try:

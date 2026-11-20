@@ -47,8 +47,8 @@ DEFAULTS: Dict[str, Any] = {
         "port": 8759,
         "open_browser": True,
         "close_action": "quit",  # 点窗口×的行为：quit=直接退出程序 / tray=隐藏到托盘
-        "floating_log": True,    # 悬浮日志窗总开关：允许使用悬浮窗
-        # 悬浮窗的两个自动行为（v0.7.0 起可配，以前是写死的）
+        # 悬浮窗的两个**自动**行为。注意这里**没有**「总开关」：
+        # 界面上的「▣ 悬浮窗」按钮是手动开关，随时可用，不受这两项影响。
         "floatlog_auto_show": True,  # 任务开始时自动打开悬浮窗
         "floatlog_auto_hide": True,  # 任务停止/结束后自动隐藏悬浮窗
     },

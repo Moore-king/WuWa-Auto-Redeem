@@ -592,9 +592,8 @@ async function loadSettings() {
   }).join("") +
   `<div class="field full"><label><input type="checkbox" data-key="window.foreground_when_running" ${getByPath(cfg, "window.foreground_when_running") ? "checked" : ""}> 运行时把鸣潮窗口切到前台（观察用：只是方便盯着看，流程仍是真后台，不受影响）</label></div>
    <div class="field full"><label><input type="checkbox" data-key="redeem.stop_on_failure" ${getByPath(cfg, "redeem.stop_on_failure") ? "checked" : ""}> 遇到失败即停止</label></div>
-   <div class="field full"><label><input type="checkbox" data-key="ui.floating_log" ${getByPath(cfg, "ui.floating_log") ? "checked" : ""}> 允许使用悬浮日志窗(游戏在前台也能看到进度，可拖动/缩放/滚轮查看历史)</label></div>
-   <div class="field full sub"><label><input type="checkbox" data-key="ui.floatlog_auto_show" ${getByPath(cfg, "ui.floatlog_auto_show") ? "checked" : ""}> 任务开始时自动打开悬浮窗</label></div>
-   <div class="field full sub"><label><input type="checkbox" data-key="ui.floatlog_auto_hide" ${getByPath(cfg, "ui.floatlog_auto_hide") ? "checked" : ""}> 任务停止后自动隐藏悬浮窗(不勾选则一直留在屏幕上)</label></div>`;
+   <div class="field full"><label><input type="checkbox" data-key="ui.floatlog_auto_show" ${getByPath(cfg, "ui.floatlog_auto_show") ? "checked" : ""}> 任务开始时自动打开悬浮窗</label></div>
+   <div class="field full"><label><input type="checkbox" data-key="ui.floatlog_auto_hide" ${getByPath(cfg, "ui.floatlog_auto_hide") ? "checked" : ""}> 任务停止后自动隐藏悬浮窗(不勾选则一直留在屏幕上)</label></div>`;
 }
 function getByPath(obj, path) {
   return path.split(".").reduce((o, k) => (o || {})[k], obj);

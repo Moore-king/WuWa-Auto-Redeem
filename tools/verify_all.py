@@ -862,14 +862,20 @@ def check_floatlog_settings() -> None:
     else:
         bad("_on_mousewheel 仍在用 HIWORD（下滚会静默失效）")
 
-    # ---- 2) 显隐开关 ----
+    # ---- 2) 两个自动行为开关（**没有总开关**，别再加回来） ----
     import app.config as cfgmod
-    from app.config import config
+    from app.config import DEFAULTS, config
     for key in ("ui.floatlog_auto_show", "ui.floatlog_auto_hide"):
-        if config.get(key) is True:
-            ok(f"配置 {key} 默认 true")
+        # 注意：校验的是**代码里的默认值**，不是运行中的值 ——
+        # 用户完全可能自己在设置里把这个勾去掉了，那不是 bug。
+        if DEFAULTS["ui"].get(key.split(".")[-1]) is True:
+            ok(f"代码默认值 {key} = true")
         else:
-            bad(f"配置 {key} 缺失或默认值不是 true")
+            bad(f"代码默认值 {key} 不是 true")
+        if isinstance(config.get(key), bool):
+            ok(f"运行中的 {key} 已加载（当前 {config.get(key)}）")
+        else:
+            bad(f"运行中的 {key} 不是布尔值")
         if key.split(".")[-1] in (ROOT / "config.default.yaml").read_text(encoding="utf-8"):
             ok(f"config.default.yaml 有 {key.split('.')[-1]}")
         else:
@@ -879,9 +885,20 @@ def check_floatlog_settings() -> None:
         else:
             bad(f"设置页没加 {key}")
 
+    # 用户 2026-11-20 明确否掉了「允许使用悬浮日志窗」总开关：
+    # 设置页只留两个自动行为开关，界面「▣ 悬浮窗」按钮就是手动开关本身。
+    if "ui.floating_log" not in (ROOT / "app" / "gui" / "app.js").read_text(encoding="utf-8"):
+        ok("设置页没有「总开关」（只有两个自动行为）")
+    else:
+        bad("设置页又出现了总开关 ui.floating_log")
+
     srv = (ROOT / "app" / "server.py").read_text(encoding="utf-8")
     show_seg = srv.split("def _float_show", 1)[-1][:600]
     hide_seg = srv.split("def _float_hide", 1)[-1][:600]
+    if "floating_log" not in show_seg:
+        ok("自动弹出只看 floatlog_auto_show（不再受总开关拦截）")
+    else:
+        bad("_float_show 还在读 ui.floating_log")
     if "floatlog_auto_show" in show_seg:
         ok("任务开始时的自动弹出受 floatlog_auto_show 控制")
     else:
