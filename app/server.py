@@ -6,8 +6,10 @@
 from __future__ import annotations
 
 import json
+import os
 import select
 import socket
+import subprocess
 import threading
 import time
 import traceback
@@ -202,6 +204,9 @@ class AppState:
             return
         if not force and not bool(config.get("ui.floating_log", True)):
             return
+        # v0.7.0：任务开始时是否自动弹出，可单独关掉（总开关 ui.floating_log 仍要开）
+        if not force and not bool(config.get("ui.floatlog_auto_show", True)):
+            return
         try:
             fl = self._ensure_float()
             if fl is None:
@@ -210,8 +215,11 @@ class AppState:
         except Exception:
             self._float_ok = False
 
-    def _float_hide(self) -> None:
+    def _float_hide(self, force: bool = False) -> None:
         if self._float is None:
+            return
+        # v0.7.0：停止后是否自动隐藏可配；force=True（手动关/程序退出）永远生效
+        if not force and not bool(config.get("ui.floatlog_auto_hide", True)):
             return
         try:
             self._float.hide()
@@ -328,6 +336,33 @@ class AppState:
 
 
 state = AppState()
+
+
+# ---------------------------------------------------------------- 日志目录
+def open_logs_dir() -> tuple:
+    """用资源管理器打开 logs 目录，返回 (ok, message)。
+
+    为什么单独做一个接口：`logs/` 里除了 `app.log`（启动信息+崩溃堆栈）还有
+    `result_<兑换码>.png`（每次兑换的结果截图，事后核对用）。让用户自己一层层
+    点进程序目录去找太麻烦，界面上给个按钮直接跳过去。
+
+    优先 `os.startfile`（走系统默认关联，最稳）；失败再退回 `explorer`。
+    """
+    d = ROOT / "logs"
+    try:
+        d.mkdir(parents=True, exist_ok=True)
+    except OSError as e:
+        return False, f"日志目录无法创建：{e}"
+    try:
+        os.startfile(str(d))  # type: ignore[attr-defined]
+        return True, str(d)
+    except Exception:
+        pass
+    try:
+        subprocess.Popen(["explorer", str(d)])
+        return True, str(d)
+    except Exception as e:
+        return False, f"打开日志目录失败：{e}"
 
 
 # ---------------------------------------------------------------- 检查更新
@@ -585,11 +620,15 @@ class APIHandler(SimpleHTTPRequestHandler):
                     self._json({"ok": True, "message": f"已切换到：{win.title}"})
                 else:
                     self._json({"ok": False, "message": "切换前台未确认成功（可手动点一下游戏窗口）"})
+            elif path == "/api/logs/open":
+                # 「运行日志」卡片右上角「日志目录」按钮：直接打开 logs 文件夹
+                ok, msg = open_logs_dir()
+                self._json({"ok": ok, "message": msg})
             elif path == "/api/floatlog":
                 # 手动显示/隐藏悬浮日志窗，以及面板上的其它操作
                 action = str(body.get("action", "toggle"))
                 if action == "hide":
-                    state._float_hide()
+                    state._float_hide(force=True)   # 手动隐藏永远生效，不看配置
                     visible = False
                 elif action == "show":
                     state._float_show(force=True)

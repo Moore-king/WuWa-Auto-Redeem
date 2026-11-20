@@ -820,6 +820,109 @@ def check_packaging() -> None:
         bad("目录不可写时没有提示框，用户只会看到双击没反应")
 
 
+# ---------------------------------------------------------------- 4g. 悬浮窗设置
+def check_floatlog_settings() -> None:
+    """悬浮窗三项改动（v0.7.0）：滚轮下滚 bug、显隐开关、日志目录按钮。"""
+    section("4g. 悬浮窗（滚轮方向 / 显隐开关 / 日志目录）")
+
+    # ---- 1) 滚轮 delta：真实事件传无符号、PostMessage 传有符号，都要算对 ----
+    from app.floatlog import FloatingLog
+    cases = [
+        (0x00780000, 120, "上滚 +120（有符号能装下）"),
+        (0xFF880000, -120, "下滚 -120（pywin32 按无符号传：4287102976）"),
+        (-7864320, -120, "下滚 -120（有符号传入，PostMessage 路径）"),
+        (0xFFF10000 & 0xFFFFFFFF, -15, "高精度鼠标 -15（无符号传入）"),
+        (0x00000000, 0, "纯按键、无滚动"),
+    ]
+    for raw, want, desc in cases:
+        got = FloatingLog._wheel_delta(raw)
+        if got == want:
+            ok(f"滚轮 delta {desc} → {got}")
+        else:
+            bad(f"滚轮 delta {desc} → {got}（应为 {want}）")
+
+    # 旧实现会在下滚时抛 OverflowError（HIWORD 入参是 C long）
+    try:
+        import win32api
+        try:
+            win32api.HIWORD(0xFF880000)
+            overflow = False
+        except OverflowError:
+            overflow = True
+        if overflow:
+            ok("确认旧写法 win32api.HIWORD(0xFF880000) 会 OverflowError（bug 根因）")
+        else:
+            ok("本机 HIWORD 未溢出（新版 pywin32 已修），但位运算实现仍然安全")
+    except Exception:
+        ok("跳过 HIWORD 行为确认（pywin32 不可用）")
+
+    src = (ROOT / "app" / "floatlog.py").read_text(encoding="utf-8")
+    if "win32api.HIWORD(wparam)" not in src:
+        ok("_on_mousewheel 不再用 win32api.HIWORD 解析 wparam")
+    else:
+        bad("_on_mousewheel 仍在用 HIWORD（下滚会静默失效）")
+
+    # ---- 2) 显隐开关 ----
+    import app.config as cfgmod
+    from app.config import config
+    for key in ("ui.floatlog_auto_show", "ui.floatlog_auto_hide"):
+        if config.get(key) is True:
+            ok(f"配置 {key} 默认 true")
+        else:
+            bad(f"配置 {key} 缺失或默认值不是 true")
+        if key.split(".")[-1] in (ROOT / "config.default.yaml").read_text(encoding="utf-8"):
+            ok(f"config.default.yaml 有 {key.split('.')[-1]}")
+        else:
+            bad(f"config.default.yaml 缺 {key.split('.')[-1]}")
+        if key in (ROOT / "app" / "gui" / "app.js").read_text(encoding="utf-8"):
+            ok(f"设置页有 {key} 勾选框")
+        else:
+            bad(f"设置页没加 {key}")
+
+    srv = (ROOT / "app" / "server.py").read_text(encoding="utf-8")
+    show_seg = srv.split("def _float_show", 1)[-1][:600]
+    hide_seg = srv.split("def _float_hide", 1)[-1][:600]
+    if "floatlog_auto_show" in show_seg:
+        ok("任务开始时的自动弹出受 floatlog_auto_show 控制")
+    else:
+        bad("_float_show 没有读 floatlog_auto_show")
+    if "floatlog_auto_hide" in hide_seg and "force" in hide_seg:
+        ok("停止后自动隐藏受 floatlog_auto_hide 控制（手动隐藏 force 不受限）")
+    else:
+        bad("_float_hide 没有正确区分自动/手动")
+    if "_float_hide(force=True)" in srv:
+        ok("面板上「隐藏」按钮永远生效（不看配置）")
+    else:
+        bad("面板「隐藏」按钮会被配置挡住")
+
+    # ---- 3) 日志目录按钮 ----
+    if "/api/logs/open" in srv:
+        ok("后端有 /api/logs/open 接口")
+    else:
+        bad("后端缺 /api/logs/open")
+    js = (ROOT / "app" / "gui" / "app.js").read_text(encoding="utf-8")
+    html = (ROOT / "app" / "gui" / "index.html").read_text(encoding="utf-8")
+    if "btnOpenLogDir" in js and "btnOpenLogDir" in html:
+        ok("「运行日志」卡片有「日志目录」按钮并接上了接口")
+    else:
+        bad("界面没有「日志目录」按钮")
+
+    # 真调一次（把 os.startfile 换掉，避免测试时弹一堆资源管理器窗口）
+    import app.server as srvmod
+    called = {}
+    orig = getattr(os, "startfile", None)
+    try:
+        os.startfile = lambda p: called.setdefault("path", p)  # type: ignore[attr-defined]
+        good, msg = srvmod.open_logs_dir()
+    finally:
+        if orig is not None:
+            os.startfile = orig  # type: ignore[attr-defined]
+    if good and called.get("path", "").endswith("logs"):
+        ok(f"open_logs_dir() 指向 logs 目录：{called.get('path')}")
+    else:
+        bad(f"open_logs_dir() 异常：{good} / {msg}")
+
+
 # ---------------------------------------------------------------- 5. 语法
 def check_syntax() -> None:
     section("5. Python 语法与导入")
@@ -941,6 +1044,7 @@ def main() -> int:
     check_engineering()
     check_housekeeping()
     check_packaging()
+    check_floatlog_settings()
     check_input_method()
     check_floatlog_interact()
     check_blocked_flow()

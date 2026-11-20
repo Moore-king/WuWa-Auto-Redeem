@@ -404,10 +404,8 @@ def main() -> int:
         click(l + w // 2, t + h // 2)          # 先点一下拿到焦点
         fl._scroll = 0
 
-        # 说明：本沙箱**禁止注入滚轮事件**（mouse_event 的 WHEEL 收不到，
-        # SendInput 直接返回 0），所以滚轮用 PostMessage 验证处理器逻辑：
-        # 有符号 delta 的换算、累积器、上下限钳制。
-        # 「消息能不能送达」这一环由第 8 项的焦点检查覆盖。
+        # 说明：PostMessage 这一路验的是**处理器逻辑**（有符号 delta 换算、
+        # 累积器、上下限钳制）；下面还会用**真实滚轮**验一遍「消息送达 + 方向」。
         def send_wheel(delta):
             win32gui.PostMessage(hwnd, win32con.WM_MOUSEWHEEL,
                                  signed32(delta << 16), 0)
@@ -425,6 +423,19 @@ def main() -> int:
         check(f"3 次 40 的小步进 -> _scroll={fl._scroll}（应累积成 1）",
               fl._scroll == 1)
         check("滚动偏移不超过上限", fl._scroll <= fl._max_scroll)
+
+        # ⚠️ 真实滚轮（v0.7.0 加，这条才是当初漏掉的）：
+        # 向下滚时 wParam 的最高位是 1，pywin32 按**无符号** 32 位传入，
+        # 旧代码用 win32api.HIWORD() 会抛 OverflowError，又被 except 吞掉 →
+        # 「只能往上滚、不能往下滚」，而 PostMessage 传的是有符号值，
+        # 永远测不出来。必须用真实鼠标事件才能复现。
+        fl._scroll = 0
+        wheel(l + w // 2, t + h // 2, 3)
+        real_up = fl._scroll
+        wheel(l + w // 2, t + h // 2, -3)
+        real_down = fl._scroll
+        check(f"真实滚轮：上滚 3 -> {real_up}，下滚 3 -> {real_down}（应 3 / 0）",
+              real_up == 3 and real_down == 0)
 
         # ---------- 8. 焦点获取与归还 ----------
         print("\n[8] 焦点获取与归还")

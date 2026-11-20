@@ -22,6 +22,8 @@ ui:
   open_browser: true
   close_action: quit
   floating_log: true
+  floatlog_auto_show: true
+  floatlog_auto_hide: true
   hide_console: true
 storage:
   keep_result_shots: 50

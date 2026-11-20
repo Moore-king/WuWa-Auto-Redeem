@@ -692,12 +692,29 @@ class FloatingLog:
         return 0
 
     # ---------- 消息处理：滚轮 ----------
+    @staticmethod
+    def _wheel_delta(wparam) -> int:
+        """从 WM_MOUSEWHEEL 的 wParam 里取出**有符号**滚动增量。
+
+        ⚠️ v0.7.0 修掉的 bug（用户实测：「只能往上滚，不能往下滚」）：
+        wParam 高 16 位是 delta，向下滚时 delta 为负，最高位因此是 1。
+        pywin32 把 wParam 当**无符号 32 位**传进来（-120 格 →
+        0xFF880000 = 4287102976），而 `win32api.HIWORD()` 的入参是 C long，
+        装不下 > 2^31-1 的值 → 直接抛 OverflowError。
+        旧代码外层一个大 `except Exception: return 0` 把它吞了，
+        于是**下滚完全没反应，日志里一个字都不留**（上滚正常，特别迷惑）。
+
+        这里纯用 Python 位运算，正负两种传入（真实滚轮 / PostMessage）
+        都能算对，也不依赖 pywin32 的 C 层转换。
+        """
+        word = (int(wparam) >> 16) & 0xFFFF
+        return word - 0x10000 if word >= 0x8000 else word
+
     def _on_mousewheel(self, hwnd, msg, wparam, lparam):
         """滚轮翻历史日志。
 
         两个坑：
-        1) WM_MOUSEWHEEL 的 delta 在 wparam 高 16 位，是**有符号** 16 位数，
-           向下滚是负值；win32api.HIWORD 返回无符号，必须自己转成有符号。
+        1) 滚轮 delta 在 wparam 高 16 位且**有符号**，见 `_wheel_delta()`；
         2) WM_MOUSEWHEEL 只发给**焦点窗口**（MSDN 原文：Sent to the focus
            window when the mouse wheel is rotated）。游戏在前台占着焦点时，
            滚轮会被游戏吃掉 —— 所以正文区点击时必须能激活本窗口
@@ -708,15 +725,20 @@ class FloatingLog:
         更小的值，所以用累积器换算成整行，避免丢掉小数格。
         """
         try:
-            raw = win32api.HIWORD(wparam)
-            delta = raw - 0x10000 if raw >= 0x8000 else raw
-            if not delta:
-                return 0
+            delta = self._wheel_delta(wparam)
+        except Exception:
+            return 0
+        if not delta:
+            return 0
+        try:
             with self._lock:
                 total = len(self._lines)
             visible = self._visible_lines()
             self._max_scroll = max(0, total - visible)
-            # 累积 delta，再换算成整行（向下取整，方向要对）
+            # 方向翻转时丢掉上一方向的零头：否则"先上滚半格再下滚"
+            # 要多吃一格才反应，手感像卡住。
+            if self._wheel_accum and (self._wheel_accum > 0) != (delta > 0):
+                self._wheel_accum = 0.0
             self._wheel_accum += delta
             step = int(self._wheel_accum / 120.0)
             if step:
@@ -724,9 +746,9 @@ class FloatingLog:
                 # 向上滚（delta>0）→ 看更早的日志；向下滚 → 回到更新的
                 self._scroll = max(0, min(self._max_scroll, self._scroll + step))
             self._invalidate()
-            return 0
         except Exception:
-            return 0
+            pass
+        return 0
 
     def _visible_lines(self) -> int:
         """按当前高度能显示几行日志（不含底部滚动提示行）。"""

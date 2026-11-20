@@ -28,7 +28,9 @@ ui:
   open_browser: true            # 启动时自动打开界面窗口
   hide_console: true            # 启动后把黑色命令行窗口缩到系统托盘（右下角）
   close_action: quit            # 点窗口×的行为：quit=直接退出程序(推荐) / tray=隐藏到托盘继续运行
-  floating_log: true            # 悬浮日志窗：游戏在前台时也能看到兑换进度
+  floating_log: true            # 悬浮日志窗总开关：允许使用悬浮窗（游戏在前台也能看进度）
+  floatlog_auto_show: true      # 任务开始时自动打开悬浮窗
+  floatlog_auto_hide: true      # 任务停止/结束后自动隐藏悬浮窗
 
 storage:
   keep_result_shots: 50         # logs/ 里最多保留多少张结果截图（一码一张，约 0.7~1.2MB）；

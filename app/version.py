@@ -29,12 +29,15 @@
     0.6.2 = 打包前修四个坑：移除死依赖（pyautogui/mss）、默认配置打进包内
             且首次运行自动生成带注释的 config.yaml、exe 加 UAC 提权清单、
             程序目录不可写时弹窗说清原因（新增 build_exe.spec / 打包exe.bat）
+    0.7 = 悬浮窗三件事：修「只能往上滚、不能往下滚」（wParam 无符号导致
+          HIWORD 溢出，异常被吞）、任务开始/停止自动显隐改成可配开关、
+          运行日志旁新增「日志目录」按钮
 等流程稳定、模板齐全、你自己用顺了，再提到 1.0 正式版。
 """
 from __future__ import annotations
 
 # 纯数字版本，给 exe 的 VERSIONINFO 用（不能带 "v"）
-VERSION = "0.6.2"
+VERSION = "0.7.0"
 # 带前缀的显示版本，给界面用
 VERSION_DISPLAY = f"v{VERSION}"
 # 软件全名
