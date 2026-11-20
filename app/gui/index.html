@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>鸣潮自动兑换工具</title>
-  <link rel="stylesheet" href="app.css?v=20261120j">
+  <link rel="stylesheet" href="app.css?v=20261120k">
 </head>
 <body>
   <div class="app">
@@ -25,7 +25,7 @@
       </nav>
       <div class="sidebar-foot">
         <span class="dot"></span><span id="svcStatus">服务运行中</span>
-        <span class="ver" id="verLabel">v0.7.3</span>
+        <span class="ver" id="verLabel">v0.7.4</span>
       </div>
     </aside>
 
@@ -46,6 +46,19 @@
 
         <div class="control-card">
           <div id="modeBar" class="mode-bar bg">运行模式：真后台（消息投递 · 完全不占用鼠标键盘 · 不会把游戏切到前台 · 按 F10 停止 · 窗口不要最小化）</div>
+
+          <!-- 真后台的硬限制：用户操作游戏会打断识别。写在最显眼的位置，
+               因为它是最容易被误解成"软件有 bug"的一条。 -->
+          <div class="notice notice-warn notice-compact">
+            <span class="notice-ico">⚠</span>
+            <div>
+              <strong>运行期间请不要操作游戏窗口</strong>（这是真后台的硬限制，不是程序的 bug）<br>
+              真后台是给游戏窗口「寄消息」来工作的。你一旦在游戏里移动鼠标或点击：按钮会高亮、弹窗会被点掉、滚轮会被游戏自己吃掉 ——
+              程序就认不出画面了，轻则跳过一个码（不算失败、不扣额度），重则任务中止。<br>
+              <b>想一边用电脑一边跑：把游戏窗口放到后面就行，不需要切到前台。</b>
+              「▣ 切到鸣潮窗口」只是方便你盯着看，看着的时候同样别操作。
+            </div>
+          </div>
 
           <!-- 撞到游戏限流时的醒目提示（默认隐藏，命中后显示；重启后仍在，直到次日04:00） -->
           <div id="blockBanner" class="block-banner" hidden>
@@ -311,7 +324,11 @@
             ——只是方便你盯着看，<b>流程本身不变</b>（照样不碰鼠标键盘）。随时也可以用兑换页顶部的
             「切到鸣潮窗口」按钮手动切过去看一眼。<br><br>
             <b>限制：</b>游戏窗口<strong>不能最小化</strong>，系统也不能锁屏；
-            如果游戏是「以管理员身份运行」的，工具也需要管理员权限，否则 Windows 会拦截截图和投递。
+            如果游戏是「以管理员身份运行」的，工具也需要管理员权限，否则 Windows 会拦截截图和投递。<br><br>
+            <b>最重要的一条：</b>任务跑起来后<strong>别去动游戏</strong>。你在游戏里移动鼠标或点击，
+            游戏会自己响应（按钮高亮、弹窗被点掉、滚轮被游戏吃掉），程序就认不出画面了 ——
+            这是真后台的硬限制，不是 bug。想一边用电脑一边跑，<strong>把游戏窗口放到后面就行</strong>，
+            不需要切到前台；「切到鸣潮窗口」只用于观察，看着的时候同样别操作。
           </div>
         </div>
 
@@ -350,7 +367,7 @@
             </div>
             <div class="about-txt">
               <strong>关于</strong>
-              <small id="aboutCopyright">© 版权所有 2026, Moore-king. 当前版本 v0.7.3</small>
+              <small id="aboutCopyright">© 版权所有 2026, Moore-king. 当前版本 v0.7.4</small>
             </div>
             <button class="btn btn-mini about-btn" id="btnCheckUpdate">检查更新</button>
           </div>
@@ -369,6 +386,6 @@
   </div>
 
   <div id="toast" class="toast"></div>
-  <script src="app.js?v=20261120j"></script>
+  <script src="app.js?v=20261120k"></script>
 </body>
 </html>

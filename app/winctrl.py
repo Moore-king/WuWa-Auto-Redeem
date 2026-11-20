@@ -139,6 +139,16 @@ def is_minimized(hwnd: int) -> bool:
         return False
 
 
+def get_foreground_window() -> int:
+    """当前前台窗口句柄（诊断用，不会改变任何窗口状态）。"""
+    if not HAS_WIN32:
+        return 0
+    try:
+        return int(win32gui.GetForegroundWindow() or 0)
+    except Exception:
+        return 0
+
+
 def get_cursor_pos() -> Tuple[int, int]:
     """当前鼠标光标的屏幕坐标（诊断用，**不移动鼠标**）。"""
     if not HAS_WIN32:

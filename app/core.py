@@ -353,6 +353,14 @@ class Redeemer:
         winctrl.post_activate(win.hwnd)
         self.log(f"真后台模式已启用（消息投递）：{win.title}", LogLevel.OK)
         self.log("完全不占用你的鼠标键盘，前台可正常上网/看视频/全屏", LogLevel.OK)
+        # 启动时如果游戏已经在前台，先把丑话说在前面（2026-11-20 用户实测：
+        # 他特意把游戏切前台乱动鼠标，结果「确认」按钮识别不到、任务中止）
+        if winctrl.get_foreground_window() == win.hwnd:
+            self.log(
+                "提醒：鸣潮窗口现在就在前台。运行期间请**不要**在游戏里移动鼠标或点击 —— "
+                "游戏会自己响应（按钮高亮、弹窗被点掉、滚轮被游戏吃掉），程序就认不出画面，"
+                "轻则跳过这个码，重则任务中止。想边用电脑边跑，把游戏窗口放到后面即可。",
+                LogLevel.WARN)
         # 观察开关：只是把游戏窗口切到前台方便看，流程本身不变
         if bool(config.get("window.foreground_when_running", False)):
             if winctrl.set_foreground(win.hwnd):
@@ -555,7 +563,9 @@ class Redeemer:
                 break
             self.log(f"滚动后没看到「兑换码」入口，重试（{i+1}/3）", LogLevel.WARN)
         else:
-            self.log("进入「其他设置」页失败，任务终止", LogLevel.ERROR)
+            self._log_interference_hint()
+            self.log("进入「其他设置」页失败（滚了 3 次都没看到底部「兑换码」入口）",
+                     LogLevel.ERROR)
             return False
         # 4) 点「兑换码」→ 等输入框出现
         if not self._click_expect("redeem_button", "input_box", "「兑换码」入口"):
@@ -1043,7 +1053,10 @@ class Redeemer:
                 return self.stats
 
             if not self.open_redeem_panel():
-                self.log("进入兑换界面失败，任务终止", LogLevel.ERROR)
+                self.log(
+                    "进入兑换界面失败，任务终止。最常见的原因是**运行期间你在游戏里操作了鼠标**"
+                    "（按钮高亮/滚轮被游戏吃掉/弹窗被点掉）—— 请把游戏窗口放到后面，不要在前台操作，"
+                    "再点一次「立即兑换」即可。", LogLevel.ERROR)
                 return self.stats
 
             pending = codebook.pending(server=server, skip_used=True)

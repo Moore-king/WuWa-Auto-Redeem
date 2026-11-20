@@ -456,6 +456,11 @@ input:focus-visible,select:focus-visible,summary:focus-visible{
   border-radius:12px;padding:16px;margin-bottom:18px;line-height:1.7;font-size:13px;color:#c4d6ef;
 }
 .notice-ico{color:var(--accent2);font-size:18px;flex-shrink:0}
+/* 黄色警示版（真后台的操作禁忌） */
+.notice-warn{background:rgba(251,191,36,.07);border-color:rgba(251,191,36,.28);color:#f0dcc0}
+.notice-warn .notice-ico{color:var(--warn)}
+.notice-warn strong{color:var(--warn)}
+.notice-compact{padding:12px 14px;margin:12px 0 0;font-size:12.5px;line-height:1.75}
 .tpl-list{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .tpl-item{
   display:flex;align-items:center;justify-content:space-between;

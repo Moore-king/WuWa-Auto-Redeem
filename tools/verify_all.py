@@ -989,7 +989,7 @@ def check_result_semantics() -> None:
       error   = 技术性失败（弹窗没开 / 没填进去 / 确认没点到）→ 可重试、不消耗码
       unknown = 已提交但没认出结果 → 不算失败、码留在待兑换库
     """
-    section("4h. 结果语义（失败 / 未完成 的口径）")
+    section("4h. 结果语义（失败 / 未完成 的口径）+ 干扰提示")
 
     def _code_only(text: str) -> str:
         """去掉三引号文档字符串，只留真正会被执行的代码。
@@ -1092,6 +1092,38 @@ def check_result_semantics() -> None:
     with _st.lock:
         _st.session = {"success": 0, "failed": 0, "skipped": 0,
                        "pending": 0, "abnormal": 0}
+
+
+    # 8) 「别操作游戏」这条必须写在软件里（v0.7.4，用户实测后要求）
+    if "notice-warn" in html and "运行期间请不要操作游戏窗口" in html:
+        ok("兑换页顶部有「运行期间请不要操作游戏窗口」警示条")
+    else:
+        bad("兑换页缺少「别操作游戏」的警示条")
+    if "别去动游戏" in html:
+        ok("设置页的说明里也写了同一条（用户可能只看设置）")
+    else:
+        bad("设置页说明没写这条")
+    if "notice-warn" in (ROOT / "app" / "gui" / "app.css").read_text(encoding="utf-8"):
+        ok("警示条有独立黄色样式（和普通蓝/绿提示区分开）")
+    else:
+        bad("警示条缺样式")
+
+    # 启动时如果游戏已经在前台，要主动提醒
+    if "get_foreground_window" in core and "GetForegroundWindow" in (
+            ROOT / "app" / "winctrl.py").read_text(encoding="utf-8"):
+        ok("启动时检测游戏是否在前台，并据此提醒")
+    else:
+        bad("启动时没有检查游戏是否在前台")
+    if "运行期间请**不要**在游戏里移动鼠标或点击" in core:
+        ok("前台提醒的措辞明确（点出按钮高亮/弹窗被点掉/滚轮被吃）")
+    else:
+        bad("前台提醒缺失或措辞不清")
+
+    # 任务终止时要给出人话原因，而不是只说"失败"
+    if "最常见的原因是**运行期间你在游戏里操作了鼠标**" in core:
+        ok("进入兑换界面失败时，日志直接指向「你在操作游戏」")
+    else:
+        bad("任务终止时没有给出可操作的原因")
 
 
 # ---------------------------------------------------------------- 5. 语法
