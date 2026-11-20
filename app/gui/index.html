@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>鸣潮自动兑换工具</title>
-  <link rel="stylesheet" href="app.css?v=20261120i">
+  <link rel="stylesheet" href="app.css?v=20261120j">
 </head>
 <body>
   <div class="app">
@@ -25,7 +25,7 @@
       </nav>
       <div class="sidebar-foot">
         <span class="dot"></span><span id="svcStatus">服务运行中</span>
-        <span class="ver" id="verLabel">v0.7.2</span>
+        <span class="ver" id="verLabel">v0.7.3</span>
       </div>
     </aside>
 
@@ -101,6 +101,7 @@
               <button id="btnDailyReset" class="daily-reset" title="手动重置今日次数计数（只清本工具的记录，游戏服务器那边的限流不受影响）">↺ 重置</button>
             </div>
           </div>
+          <p class="abnormal-hint" id="abnormalHint" hidden></p>
           <p class="stat-legend">
             <b class="lg-ok">成功</b>＝游戏提示「兑换成功」，奖励已进邮箱；
             <b class="lg-err">失败</b>＝无效兑换码 / 兑换码已过期（<em>码本身有问题</em>，换个码继续）；
@@ -349,7 +350,7 @@
             </div>
             <div class="about-txt">
               <strong>关于</strong>
-              <small id="aboutCopyright">© 版权所有 2026, Moore-king. 当前版本 v0.7.2</small>
+              <small id="aboutCopyright">© 版权所有 2026, Moore-king. 当前版本 v0.7.3</small>
             </div>
             <button class="btn btn-mini about-btn" id="btnCheckUpdate">检查更新</button>
           </div>
@@ -368,6 +369,6 @@
   </div>
 
   <div id="toast" class="toast"></div>
-  <script src="app.js?v=20261120i"></script>
+  <script src="app.js?v=20261120j"></script>
 </body>
 </html>

@@ -139,6 +139,26 @@ def is_minimized(hwnd: int) -> bool:
         return False
 
 
+def get_cursor_pos() -> Tuple[int, int]:
+    """当前鼠标光标的屏幕坐标（诊断用，**不移动鼠标**）。"""
+    if not HAS_WIN32:
+        return (-1, -1)
+    try:
+        return win32api.GetCursorPos()
+    except Exception:
+        return (-1, -1)
+
+
+def get_window_rect(hwnd: int) -> Tuple[int, int, int, int]:
+    """窗口在屏幕上的矩形 (左, 上, 右, 下)。失败返回全 0。"""
+    if not HAS_WIN32:
+        return (0, 0, 0, 0)
+    try:
+        return win32gui.GetWindowRect(hwnd)
+    except Exception:
+        return (0, 0, 0, 0)
+
+
 def is_locked() -> bool:
     """粗略判断系统是否处于锁屏/安全桌面。"""
     if not HAS_WIN32:

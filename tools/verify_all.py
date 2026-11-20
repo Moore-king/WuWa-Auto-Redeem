@@ -976,6 +976,124 @@ def check_floatlog_settings() -> None:
             pass
 
 
+# ---------------------------------------------------------------- 4h. 结果语义
+def check_result_semantics() -> None:
+    """「失败」的定义必须和界面文案一致（v0.7.3 修的统计口径 bug）。
+
+    用户实测：游戏在前台时他动了鼠标 → 弹窗被关掉/按钮高亮 → 定位失败 →
+    3 个码根本没提交，界面却显示「失败 3」。而界面文案写的是
+    「失败 = 无效兑换码 / 已过期（码本身有问题）」——两者自相矛盾。
+
+    现在的口径：
+      failed  = 只有游戏明确判定「无效兑换码 / 已过期」
+      error   = 技术性失败（弹窗没开 / 没填进去 / 确认没点到）→ 可重试、不消耗码
+      unknown = 已提交但没认出结果 → 不算失败、码留在待兑换库
+    """
+    section("4h. 结果语义（失败 / 未完成 的口径）")
+
+    def _code_only(text: str) -> str:
+        """去掉三引号文档字符串，只留真正会被执行的代码。
+
+        为什么要这样：说明里会引用旧写法（例如「以前这里直接 return "failed"」），
+        直接 str 匹配会把**注释**当成代码，误报。
+        """
+        parts = text.split('"""')
+        return "".join(parts[0::2])
+
+    core = (ROOT / "app" / "core.py").read_text(encoding="utf-8")
+    srv = (ROOT / "app" / "server.py").read_text(encoding="utf-8")
+    js = (ROOT / "app" / "gui" / "app.js").read_text(encoding="utf-8")
+    html = (ROOT / "app" / "gui" / "index.html").read_text(encoding="utf-8")
+
+    # 1) redeem_one 里三条技术失败路径返回 error，不再 return failed
+    body = _code_only(core.split("def redeem_one", 1)[-1].split("\n    def ", 1)[0])
+    n_err = body.count('return "error"')
+    if n_err >= 3:
+        ok(f"redeem_one 有 {n_err} 处技术失败返回 error（弹窗/填码/确认）")
+    else:
+        bad(f"redeem_one 只有 {n_err} 处 error（应 ≥3）")
+    if 'return "failed"' not in body:
+        ok("redeem_one 里没有任何 return failed（失败只由游戏判定）")
+    else:
+        bad("redeem_one 仍在直接 return failed（会把技术问题算成失败）")
+
+    # 2) 结果模板表：failed 只对应 已过期 / 无效
+    tpl_seg = core.split("RESULT_TEMPLATES", 1)[-1][:800]
+    if '("result_expired",  "failed"' in tpl_seg and '("result_invalid",  "failed"' in tpl_seg:
+        ok("结果模板里只有「已过期 / 无效」两种算 failed")
+    else:
+        bad("RESULT_TEMPLATES 的 failed 映射不对")
+    if "unknown" in tpl_seg:
+        bad("结果模板表里不该出现 unknown")
+
+    # 3) 判结果超时返回 unknown（两处：有模板 / 无模板两条路）
+    judge = _code_only(core.split("def _judge_result", 1)[-1][:4000])
+    if judge.count('return "unknown"') >= 2:
+        ok("结果超时（两条路径）都返回 unknown，不算失败")
+    else:
+        bad(f"_judge_result 超时返回不对（unknown 出现 {judge.count('return \"unknown\"')} 次）")
+
+    # 4) 主循环：error 自动重试一次；error/unknown 不进四个统计框
+    loop_seg = _code_only(core.split("for idx, item in enumerate(pending)")[-1][:4000])
+    if 'if outcome == "error"' in loop_seg and loop_seg.count("redeem_one(code)") >= 2:
+        ok("主循环对 error 自动重试一次（重开弹窗重新填码）")
+    else:
+        bad("主循环没有对 error 做重试")
+    if 'if outcome in ("error", "unknown"):' in loop_seg and "self.abnormal += 1" in loop_seg:
+        ok("error/unknown 单独计数，不进「失败」")
+    else:
+        bad("主循环没有把 error/unknown 单独处理")
+    if 'outcome == "failed" and config.get("redeem.stop_on_failure"' in loop_seg:
+        ok("「失败即停止」只对真正的 failed 生效")
+    else:
+        bad("「失败即停止」的判定条件被改坏了")
+
+    # 5) 服务端：abnormal 计数 <-> pending 不动 + 对外暴露 + 接线
+    if "def on_abnormal" in srv:
+        seg = _code_only(srv.split("def on_abnormal", 1)[-1].split("\n    def ", 1)[0])
+        if 'session["pending"]' not in seg:
+            ok("on_abnormal 不动待兑换数（码确实还在库里）")
+        else:
+            bad("on_abnormal 改了 pending，会把没兑的码从待兑换里扣掉")
+    else:
+        bad("server 没有 on_abnormal")
+    if '"abnormal": self.session.get("abnormal", 0)' in srv:
+        ok("/api/state 暴露 abnormal（界面才能提示）")
+    else:
+        bad("状态接口没暴露 abnormal")
+    if "on_abnormal=self.on_abnormal" in srv:
+        ok("Redeemer 的回调已接线")
+    else:
+        bad("Redeemer 没有接上 on_abnormal 回调")
+
+    # 6) 界面：单独一行小字提示，不与「失败」混用
+    if 'id="abnormalHint"' in html and "abnormalHint" in js:
+        ok("界面有独立的「未完成/没拿到结果」提示条")
+    else:
+        bad("界面没有未完成提示")
+    if "abnormal-hint" in (ROOT / "app" / "gui" / "app.css").read_text(encoding="utf-8"):
+        ok("提示条有独立样式（黄色，不与红色失败混淆）")
+    else:
+        bad("提示条缺样式")
+
+    # 7) 功能实测：两次 on_abnormal → abnormal=2，pending 不变
+    from app.server import state as _st
+    with _st.lock:
+        _st.session = {"success": 0, "failed": 0, "skipped": 0,
+                       "pending": 5, "abnormal": 0}
+    _st.on_abnormal("error")
+    _st.on_abnormal("unknown")
+    with _st.lock:
+        snap = (dict(_st.session), _st.log_snapshot(0)["abnormal"])
+    if snap[0]["abnormal"] == 2 and snap[0]["pending"] == 5 and snap[1] == 2:
+        ok("实测：2 次未完成 → abnormal=2，待兑换仍是 5（没被扣掉）")
+    else:
+        bad(f"实测不符：{snap[0]}，接口 {snap[1]}")
+    with _st.lock:
+        _st.session = {"success": 0, "failed": 0, "skipped": 0,
+                       "pending": 0, "abnormal": 0}
+
+
 # ---------------------------------------------------------------- 5. 语法
 def check_syntax() -> None:
     section("5. Python 语法与导入")
@@ -1098,6 +1216,7 @@ def main() -> int:
     check_housekeeping()
     check_packaging()
     check_floatlog_settings()
+    check_result_semantics()
     check_input_method()
     check_floatlog_interact()
     check_blocked_flow()

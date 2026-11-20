@@ -291,17 +291,21 @@ class Redeemer:
 
     def __init__(self, log: LogFn, on_result: Callable[[str], None] | None = None,
                  on_daily_limit: Callable[[int, int], None] | None = None,
-                 on_blocked: Callable[[int], None] | None = None):
+                 on_blocked: Callable[[int], None] | None = None,
+                 on_abnormal: Callable[[str], None] | None = None):
         self.log = log
         self.on_result = on_result  # 每个兑换结果回调，驱动界面四个统计框
         self.on_daily_limit_reached = on_daily_limit  # 达到每日上限时回调
         self.on_blocked_reached = on_blocked  # 撞到游戏限流时回调（参数=剩余未兑码数）
+        # 技术性失败回调（不是游戏判定的失败）：界面单独提示，不污染「失败」计数
+        self.on_abnormal_result = on_abnormal
         self.screen = Screen()
         self.vision = Vision(self.screen)
         self.input = Input()
         self.state = State.IDLE
         self._stop = threading.Event()
         self.stats = {"success": 0, "failed": 0, "skipped": 0}
+        self.abnormal = 0        # 本批「没拿到游戏结果」的码数（技术问题）
         self._hotkey = None
         self._window = None
         self._clip_backup = ""   # 任务开始前用户的剪贴板内容，任务结束还回去
@@ -686,9 +690,25 @@ class Redeemer:
         return False
 
     def redeem_one(self, code: str) -> str:
-        """兑换单个码，返回 success / failed / skipped / blocked / stopped。
+        """兑换单个码，返回值有 7 种：
 
-        blocked = 撞到游戏限流（今日尝试次数用完），**整个任务必须停下**。
+        =======  ==========================================================
+        success  游戏提示「兑换成功」
+        failed   **游戏明确判定码有问题**（无效兑换码 / 已过期）——只有这两种算失败
+        skipped  已使用过 / 已兑换过同类奖励（码没坏，不用重试）
+        blocked  撞到限流，整个任务必须停下
+        stopped  用户按了停止
+        error    **技术性失败**：弹窗没打开 / 码没填进去 / 确认按钮没点到。
+                 根本没提交给服务器 → 不算失败、不消耗码，可安全重试
+        unknown  已提交，但超时没认出结果提示 → 结果未知，
+                 不算失败，码留在待兑换库（下次再兑；若其实成功了，游戏会回「已使用」）
+        =======  ==========================================================
+
+        为什么要区分（2026-11-20 用户实测提的 bug）：
+        以前上面 error/unknown 这几种情况都直接 `return "failed"`，界面
+        「失败」就 +1。可界面上明明写着「失败 = 无效兑换码 / 已过期（码本身
+        有问题）」，用户看到 3 个失败、去已用列表却一条都没有 —— 因为那几个码
+        **压根没提交**。统计口径必须和文案一致。
         """
         if self._stop.is_set():
             return "stopped"
@@ -698,21 +718,46 @@ class Redeemer:
 
         self.log(f"正在兑换: {code}", LogLevel.INFO)
         if not self._ensure_redeem_dialog():
-            return "failed"
+            self._log_interference_hint()
+            return "error"
         # 提交前先看一眼有没有限流红条 —— 弹窗里可能还留着上一轮的提示。
         # 此时点了「确认」也是白点（服务器直接拒），不如立刻停。
         if self._check_blocked():
             return "blocked"
         if not self._fill_code(code):
-            return "failed"
+            self._log_interference_hint()
+            return "error"
         time.sleep(0.4)
         self._sleep("delay_after_input")
         if not self._tap_retry("confirm", "「确认」按钮", tries=3):
-            return "failed"
+            self._log_interference_hint()
+            return "error"
         # 服务器已经收到这次提交 → 计入今日尝试额度
         # （游戏限的是「尝试次数」，成功的码也占一个名额）
         daily_limiter.record_attempt(code)
         return self._judge_result(code)
+
+    def _log_interference_hint(self) -> None:
+        """定位失败时，如果鼠标正停在游戏窗口里，提醒一句「可能是你碰了游戏」。
+
+        为什么要有：真后台的边界是「你别去操作游戏」。游戏在前台时你移动鼠标，
+        会让按钮高亮/出现游戏内光标，模板匹配分数会从 0.95 掉到 0.65 左右，
+        于是定位失败。这不是程序的锅，但日志里必须说清楚，否则用户以为软件坏了。
+        """
+        try:
+            from . import winctrl
+            w = self._window
+            if w is None:
+                return
+            cx, cy = winctrl.get_cursor_pos()
+            l, t, r, b = winctrl.get_window_rect(w.hwnd)
+            if l <= cx <= r and t <= cy <= b:
+                self.log(
+                    "提示：鼠标当前停在游戏窗口内。游戏在前台时移动鼠标会让按钮高亮/"
+                    "出现游戏内光标，导致模板匹配分数下降——运行期间尽量不要操作游戏，"
+                    "或把鼠标移到窗口外。", LogLevel.WARN)
+        except Exception:
+            pass
 
     def _check_blocked(self) -> bool:
         """检查画面上有没有「今日尝试次数过于频繁」的限流红条。
@@ -805,7 +850,7 @@ class Redeemer:
             self.log(f"提交后 {timeout:g} 秒内没有结果提示: {code}", LogLevel.WARN)
             self._save_result_shot()
             self._close_redeem_dialog()
-            return "failed"
+            return "unknown"
 
         timeout = float(config.get("redeem.per_code_timeout", 12))
         deadline = time.time() + timeout
@@ -840,7 +885,7 @@ class Redeemer:
             LogLevel.WARN)
         self._save_result_shot(f"result_{code}")
         self._close_redeem_dialog()
-        return "failed"
+        return "unknown"
 
     def _close_success_dialog(self) -> None:
         """关闭「兑换成功」提示弹窗（白底、只有一个「确认」按钮）。
@@ -974,6 +1019,7 @@ class Redeemer:
         self.state = State.RUNNING
         self._stop.clear()
         self.stats = {"success": 0, "failed": 0, "skipped": 0}
+        self.abnormal = 0
         self.log("===== 开始兑换任务 =====", LogLevel.INFO)
         # 兑换码要借系统剪贴板传给游戏，先把用户原来的剪贴板存一份，任务结束还回去
         try:
@@ -1028,6 +1074,14 @@ class Redeemer:
                     break
                 code = item["code"]
                 outcome = self.redeem_one(code)
+                # 技术性失败（弹窗没开 / 没填进去 / 确认没点到）说明**根本没提交**，
+                # 属于可恢复的临时问题（常见于用户此时在游戏里动了鼠标），
+                # 自动重试一次：重开弹窗、重新填码，绝大多数情况一次就好。
+                if outcome == "error" and not self._stop.is_set():
+                    self.log(f"上一个码没提交成功（界面没准备好），重试一次: {code}",
+                             LogLevel.WARN)
+                    time.sleep(1.0)
+                    outcome = self.redeem_one(code)
                 if outcome == "stopped":
                     break
                 if outcome == "blocked":
@@ -1046,10 +1100,27 @@ class Redeemer:
                 # 同时回调界面统计框（待兑换 = n - 已出结果数）。
                 # ⚠️ 回调要放在「达到上限 break」之前——否则最后那个码的结果
                 #    不会进界面统计框（0.4.0 复查修掉的计数漏更）。
-                if outcome in self.stats:
-                    self.stats[outcome] += 1
-                if self.on_result is not None:
-                    self.on_result(outcome)
+                #
+                # ⚠️ error / unknown **不进这四个框**（2026-11-20 用户实测）：
+                #    「失败」的定义是「游戏判定码无效/已过期」，而这两种情况
+                #    根本没拿到游戏结果，算进失败会让统计与文案自相矛盾。
+                if outcome in ("error", "unknown"):
+                    self.abnormal += 1
+                    if outcome == "error":
+                        self.log(
+                            f"{code} 没能提交（界面没准备好），码已保留在待兑换库，"
+                            "可以稍后重试", LogLevel.ERROR)
+                    else:
+                        self.log(
+                            f"{code} 已提交但没认出结果提示，码已保留在待兑换库；"
+                            "若其实兑换成功了，下次会提示「已使用」", LogLevel.WARN)
+                    if self.on_abnormal_result is not None:
+                        self.on_abnormal_result(outcome)
+                else:
+                    if outcome in self.stats:
+                        self.stats[outcome] += 1
+                    if self.on_result is not None:
+                        self.on_result(outcome)
                 # 尝试次数在 redeem_one 提交成功时已经记过了，这里只报进度
                 total = daily_limiter.count()
                 self.log(
@@ -1076,9 +1147,15 @@ class Redeemer:
             # 不领就是白白浪费。
             self.claim_rewards()
             self.log(
-                f"===== 任务结束：成功 {self.stats['success']} / 失败 {self.stats['failed']} / 跳过 {self.stats['skipped']} =====",
+                f"===== 任务结束：成功 {self.stats['success']} / 失败 {self.stats['failed']} / 跳过 {self.stats['skipped']}"
+                f"{f' / 未完成 {self.abnormal}' if self.abnormal else ''} =====",
                 LogLevel.OK,
             )
+            if self.abnormal:
+                self.log(
+                    f"有 {self.abnormal} 个码没拿到游戏结果（不是失败，也没有消耗额度），"
+                    "已原样保留在待兑换库；再点一次「立即兑换」就会重新尝试",
+                    LogLevel.WARN)
         except PermissionError as e:
             # 权限不足（游戏以管理员运行、工具不是）→ 给一句人话，不打堆栈
             self.log(f"任务中止：{e}", LogLevel.ERROR)

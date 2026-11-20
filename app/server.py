@@ -50,7 +50,10 @@ class AppState:
         self._seq = 0
         # 四个统计框的【唯一数据源】。
         # 不再从日志或 codebook.pending 现算——那会导致兑换完/取消后"待兑换"还挂着数字。
-        self.session = {"success": 0, "failed": 0, "skipped": 0, "pending": 0}
+        # abnormal = 本批「没拿到游戏结果」的码数（技术问题：没提交成功/结果没认出来），
+        # 它**不进**「失败」框——失败专指游戏判定码无效/已过期。
+        self.session = {"success": 0, "failed": 0, "skipped": 0, "pending": 0,
+                        "abnormal": 0}
         # 撞到游戏限流（今日尝试次数用完）时的状态，界面要显示醒目提示条。
         # remaining = 保留在待兑换库里的码数
         # blocked_at / reset_at —— 状态**持久化**在 data/blocked_state.json，
@@ -61,7 +64,8 @@ class AppState:
         self.blocked_reset_at = ""
         self.redeemer = Redeemer(log=self.push_log, on_result=self.on_result,
                                   on_daily_limit=self.on_daily_limit,
-                                  on_blocked=self.on_blocked)
+                                  on_blocked=self.on_blocked,
+                                  on_abnormal=self.on_abnormal)
         self._worker: threading.Thread | None = None
         # 悬浮日志窗（阶段二）：与网页日志同源，游戏在前台也能看到进度
         self._float = None
@@ -112,7 +116,7 @@ class AppState:
         """
         with self.lock:
             self.session = {
-                "success": 0, "failed": 0, "skipped": 0,
+                "success": 0, "failed": 0, "skipped": 0, "abnormal": 0,
                 "pending": max(0, int(n or 0)),
             }
 
@@ -123,6 +127,15 @@ class AppState:
         with self.lock:
             self.session[outcome] = self.session.get(outcome, 0) + 1
             self.session["pending"] = max(0, self.session["pending"] - 1)
+
+    def on_abnormal(self, outcome: str) -> None:
+        """技术性失败 / 结果未知：只记账，**不减少待兑换、不算失败**。
+
+        码还留在待兑换库里（下次会再试），所以 pending 不动；
+        单独一个 abnormal 计数，界面用小字提示「N 个码没拿到结果」。
+        """
+        with self.lock:
+            self.session["abnormal"] = self.session.get("abnormal", 0) + 1
 
     def finish_batch(self) -> None:
         """兑换完成或中途取消：待兑换必须归零，不留下悬空数字。
@@ -155,7 +168,8 @@ class AppState:
     def reset_stats(self) -> None:
         """清空日志 / 新批次 / 程序重启：四个框全部归零。"""
         with self.lock:
-            self.session = {"success": 0, "failed": 0, "skipped": 0, "pending": 0}
+            self.session = {"success": 0, "failed": 0, "skipped": 0, "pending": 0,
+                            "abnormal": 0}
         if self._float is not None:
             try:
                 self._float.clear()
@@ -266,6 +280,8 @@ class AppState:
                 "logs": items,
                 "stats": {k: self.session[k] for k in ("success", "failed", "skipped")},
                 "pending": self.session["pending"],
+                # 本批没拿到游戏结果的码数（技术问题，**不算失败**）
+                "abnormal": self.session.get("abnormal", 0),
                 # 每日额度：跨程序重启保留，每提交一次兑换 +1（成功失败都算）
                 # ⚠️ 按**服务器日**统计（[04:00, 次日04:00)），不是自然日 ——
                 #    游戏服务器每天 04:00 重置「今日尝试次数」。

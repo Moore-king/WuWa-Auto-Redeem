@@ -157,6 +157,8 @@ function resetStatsUI() {
     const el = $("#" + id);
     if (el) el.textContent = "0";
   });
+  const abn = $("#abnormalHint");
+  if (abn) abn.hidden = true;
 }
 
 function renderState(s) {
@@ -175,6 +177,18 @@ function renderState(s) {
   $("#statFailed").textContent = st.failed || 0;
   $("#statSkipped").textContent = st.skipped || 0;
   $("#statPending").textContent = s.pending || 0;
+  // 技术性失败 / 结果未识别：单独一行小字，**不算「失败」**
+  // （失败的定义是「游戏判定码无效/已过期」，这两种根本没拿到游戏结果）
+  const abnEl = $("#abnormalHint");
+  if (abnEl) {
+    const abn = Number(s.abnormal || 0);
+    abnEl.hidden = abn <= 0;
+    if (abn > 0) {
+      abnEl.textContent =
+        `⚠ 本批有 ${abn} 个码没拿到游戏结果（界面没准备好 / 结果没认出来），` +
+        `不是失败、没有消耗额度，已原样留在待兑换库 —— 再点一次「立即兑换」会重新尝试。`;
+    }
+  }
   // 每日次数：跨程序重启保留，每提交一次兑换 +1（成功失败都算）
   const lim = s.daily_limit || 0;
   const used = s.daily_used || 0;

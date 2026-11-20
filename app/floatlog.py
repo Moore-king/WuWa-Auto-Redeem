@@ -103,6 +103,9 @@ TITLE_DIM = 0x4A4238       # BGR #38424A
 HINT_COLOR = 0x8A8078      # BGR #78808A 提示文字（比边框亮一点，能看清）
 HINT_DIM = 0x6A625C        # BGR #5C626A 更暗的辅助说明
 ACCENT_COLOR = 0xE8D0A8    # BGR #A8D0E8 高亮（当前选中项）
+# 滚动条（右侧竖条）：轨道淡到"知道有条"即可，滑块用强调色的暗一档
+SCROLL_TRACK = 0x3E362C    # BGR #2C363E
+SCROLL_THUMB = 0xA88E6C    # BGR #6C8EA8，比轨道明显、但不抢文字
 
 # 文本绘制 flags
 DT_LEFT_SINGLE = (0x00 | win32con.DT_SINGLELINE | win32con.DT_NOPREFIX)
@@ -1064,24 +1067,29 @@ class FloatingLog:
             draw_text(memdc, "（等待任务开始…）",
                       (self.PAD + 2, y, W - self.PAD, y + self.LINE_H))
             return
-        max_chars = max(10, (W - self.PAD * 2 - 10) // 8)
+        max_chars = max(10, (W - self.PAD * 2 - 16) // 8)
         for text, level in lines:
             r, g, b = self.COLORS.get(level, self.COLORS["info"])
             memdc.SetTextColor((b << 16) | (g << 8) | r)
             short = text if len(text) <= max_chars else text[:max_chars - 1] + "…"
-            draw_text(memdc, short, (self.PAD + 2, y, W - self.PAD, y + self.LINE_H))
+            draw_text(memdc, short, (self.PAD + 2, y, W - self.PAD - 8, y + self.LINE_H))
             y += self.LINE_H
+
+        # 右侧滚动条：光看"已上翻 N 行"的数字变化没有位置感，
+        # 滑块会跟着上下走，一眼就知道自己翻到哪儿了（v0.7.3）。
+        self._draw_scrollbar(memdc, W, H, visible, total)
 
         # 滚动提示：还有更多历史 / 当前不在底部
         if self._scroll > 0:
             memdc.SetTextColor(ACCENT_COLOR)
-            draw_text(memdc, f"↑ 已上翻 {self._scroll} 行（滚轮可回到底部）",
-                      (self.PAD + 2, y, W - self.PAD, y + self.LINE_H),
+            # 带上总数，数字每次变小才看得出"在往底部走"
+            draw_text(memdc, f"↑ 已上翻 {self._scroll}/{self._max_scroll} 行 · 滚轮↓回底",
+                      (self.PAD + 2, y, W - self.PAD - 8, y + self.LINE_H),
                       DT_LEFT_SINGLE)
         elif self._max_scroll > 0:
             memdc.SetTextColor(HINT_DIM)
-            draw_text(memdc, f"（可上翻 {self._max_scroll} 行历史）",
-                      (self.PAD + 2, y, W - self.PAD, y + self.LINE_H),
+            draw_text(memdc, f"（上方还有 {self._max_scroll} 行历史 · 滚轮↑查看）",
+                      (self.PAD + 2, y, W - self.PAD - 8, y + self.LINE_H),
                       DT_LEFT_SINGLE)
 
         # 右下角缩放手柄：三条 45° 斜线（Windows 窗口的通用视觉语言）
@@ -1090,6 +1098,31 @@ class FloatingLog:
         # 用户根本不知道右下角能拖（实测截图里确实看不到手柄）。
         # 现在改用 GDI 画真实斜线，鼠标移上去还会高亮。
         self._draw_grip(memdc, W, H)
+
+    def _draw_scrollbar(self, memdc, W: int, H: int, visible: int, total: int) -> None:
+        """正文区右侧画一条滚动条（轨道 + 滑块）。
+
+        为什么加：提示语里只有一个"已上翻 35 行"的数字，往下滚时数字变小，
+        但看不出"我在整段历史的什么位置"。有了滑块，位置感一目了然，
+        也不会再出现"只有数字在变，句子一动不动"的怪异感。
+
+        坐标：贴右边缘内侧 4~7px；底部留 22px 给右下角缩放手柄，避免重叠。
+        """
+        if self._max_scroll <= 0 or total <= visible:
+            return
+        top = self.TITLE_H + 8
+        bottom = H - 22
+        track_h = bottom - top
+        if track_h < 16:
+            return
+        x0, x1 = W - 7, W - 4
+        memdc.FillSolidRect((x0, top, x1, bottom), SCROLL_TRACK)
+        thumb_h = max(14, int(track_h * visible / max(1, total)))
+        thumb_h = min(thumb_h, track_h)
+        # _scroll=0 贴底 → 滑块在最下；_scroll=max → 在最上
+        pos = (self._max_scroll - self._scroll) / max(1, self._max_scroll)
+        thumb_top = top + int((track_h - thumb_h) * pos)
+        memdc.FillSolidRect((x0, thumb_top, x1, thumb_top + thumb_h), SCROLL_THUMB)
 
     def _draw_grip(self, memdc, W: int, H: int) -> None:
         """画右下角的缩放手柄（三条 45° 斜线）。
