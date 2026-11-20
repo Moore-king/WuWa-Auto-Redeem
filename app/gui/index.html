@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>鸣潮自动兑换工具</title>
-  <link rel="stylesheet" href="app.css?v=20261120h">
+  <link rel="stylesheet" href="app.css?v=20261120i">
 </head>
 <body>
   <div class="app">
@@ -25,7 +25,7 @@
       </nav>
       <div class="sidebar-foot">
         <span class="dot"></span><span id="svcStatus">服务运行中</span>
-        <span class="ver" id="verLabel">v0.7.1</span>
+        <span class="ver" id="verLabel">v0.7.2</span>
       </div>
     </aside>
 
@@ -146,7 +146,7 @@
               <div class="head-tools">
                 <button id="btnOpenLogDir" class="btn btn-mini" title="打开 logs 文件夹（app.log 启动日志/崩溃堆栈、result_兑换码.png 结果截图都在这里）">▤ 日志目录</button>
                 <button id="btnFloatLog" class="btn btn-mini" title="在游戏画面上悬浮显示日志（可拖动、缩放、滚轮翻历史、右键菜单）">▣ 悬浮窗</button>
-                <button id="btnClearLog" class="btn btn-mini">清空显示</button>
+                <button id="btnClearLog" class="btn btn-mini" title="只清空「这个界面」：日志框文字 + 成功/失败/跳过/待兑换 四个数字。logs 文件夹里的 app.log 和结果截图不会被删除，今日次数也不会归零（刷新页面历史日志还会回来）">清空显示</button>
               </div>
             </div>
             <div id="logBox" class="log-box"></div>
@@ -349,7 +349,7 @@
             </div>
             <div class="about-txt">
               <strong>关于</strong>
-              <small id="aboutCopyright">© 版权所有 2026, Moore-king. 当前版本 v0.7.1</small>
+              <small id="aboutCopyright">© 版权所有 2026, Moore-king. 当前版本 v0.7.2</small>
             </div>
             <button class="btn btn-mini about-btn" id="btnCheckUpdate">检查更新</button>
           </div>
@@ -368,6 +368,6 @@
   </div>
 
   <div id="toast" class="toast"></div>
-  <script src="app.js?v=20261120h"></script>
+  <script src="app.js?v=20261120i"></script>
 </body>
 </html>

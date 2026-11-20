@@ -57,10 +57,13 @@ $("#btnStop").addEventListener("click", async () => {
   toast(r.message);
 });
 $("#btnClearLog").addEventListener("click", async () => {
-  // 清空显示＝日志与四个统计框一起重置（后端也会同步归零）
+  // 清空显示＝**只清界面**：日志框文字 + 四个统计框归零。
+  // 不碰 logs 文件夹（app.log / result_*.png 都在），也不碰「今日次数」。
+  // 后端内存里那份日志缓冲同样保留 —— 刷新页面（F5）历史还会回来。
   await post("/api/stats/reset");
   resetStatsUI();
   $("#logBox").innerHTML = "";
+  toast("界面已清空；logs 文件夹里的日志和截图没有动");
 });
 
 /* ---------- 打开日志目录 ---------- */

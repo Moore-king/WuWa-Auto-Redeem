@@ -940,6 +940,42 @@ def check_floatlog_settings() -> None:
         bad(f"open_logs_dir() 异常：{good} / {msg}")
 
 
+    # ---- 4) 「清空显示」只清界面，绝不删文件 ----
+    # 只截到下一个方法为止，否则会把 push_log 里的 self.logs.append 也算进来
+    rs = srv.split("def reset_stats", 1)[-1].split("\n    def ", 1)[0]
+    if "unlink" in rs or "rmtree" in rs or "remove(" in rs:
+        bad("reset_stats 里出现删文件操作（「清空显示」绝不能删 logs）")
+    else:
+        ok("reset_stats 不碰任何文件（只清内存计数）")
+    if "self.logs" not in rs:
+        ok("reset_stats 不清后端日志缓冲（刷新页面还能看回历史）")
+    else:
+        bad("reset_stats 清了 self.logs，刷新后历史会丢")
+
+    # 真调一次：logs 里的文件必须原封不动
+    from app.server import state as _st
+    marker = ROOT / "logs" / "_clear_test_marker.txt"
+    try:
+        marker.write_text("keep me", encoding="utf-8")
+        before_logs = len(_st.logs)
+        _st.push_log("清空显示自检用日志", "info")
+        after_push = len(_st.logs)
+        _st.reset_stats()
+        if marker.exists():
+            ok("「清空显示」后 logs 里的文件仍在（用户不必担心丢日志）")
+        else:
+            bad("「清空显示」把 logs 文件删掉了")
+        if len(_st.logs) >= after_push and after_push == before_logs + 1:
+            ok("「清空显示」不动后端日志缓冲（F5 可恢复历史）")
+        else:
+            bad("「清空显示」把后端日志缓冲也清了")
+    finally:
+        try:
+            marker.unlink()
+        except OSError:
+            pass
+
+
 # ---------------------------------------------------------------- 5. 语法
 def check_syntax() -> None:
     section("5. Python 语法与导入")
