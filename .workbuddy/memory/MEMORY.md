@@ -121,6 +121,16 @@ BetterGI AutoCode **未采用**（联网取码功能也没做，只支持手动�
 19. **git 版本纪律**（2026-11-20 用户要求）：**每个版本号一个提交 + 一个 tag**。
    教训：0.4.0 做完没有提交，导致后来只能和 0.5.0 合并成一个 `b60bcd6`
    （tag `v0.5.0`）——历史里没有独立的 0.4.0。以后改完一个版本立刻 commit + tag。
+19b. **悬浮窗滚轮要用「真实滚轮」测，不能用 PostMessage**（v0.7.0 血的教训）：
+   - 现象：只能上滚、不能下滚。根因：下滚时 wParam 高 16 位符号位为 1，
+     pywin32 按**无符号** 32 位传入（-120 → 4287102976），
+     `win32api.HIWORD()` 入参是 C long → OverflowError → 被 except 吞掉。
+   - 解析一律用 `FloatingLog._wheel_delta()`（纯 Python 位运算），
+     **不要再用 `win32api.HIWORD`**。
+   - 测试：`PostMessage(WM_MOUSEWHEEL, signed32(delta<<16))` 传的是有符号值，
+     永远测不出这个 bug；verify_floatlog 已补真实 `mouse_event(WHEEL)` 上/下滚断言。
+     本机**可以**注入滚轮（旧注释「沙箱禁止」是错的）。
+   - 通用原则：**涉及「消息能不能到 / 参数是什么编码」的验证，必须走真实输入**。
 20. **打包纪律**（v0.6.2，`build_exe.spec` + `打包exe.bat`）：
    - **一次性发布配置**：onedir（`COLLECT`）+ `uac_admin=True` + `console=False`
      + `upx=False`。别改回 onefile（冷启动 5~10 秒、招杀软）。
