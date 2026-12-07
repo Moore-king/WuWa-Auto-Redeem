@@ -5,14 +5,14 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>鸣潮自动兑换工具</title>
   <link rel="icon" type="image/png" href="assets/avatar-256.png">
-  <link rel="stylesheet" href="app.css?v=20261207d">
+  <link rel="stylesheet" href="app.css?v=20261207e">
 </head>
 <body>
   <div class="app">
     <!-- 侧边栏 -->
     <aside class="sidebar">
       <div class="brand">
-        <div class="brand-logo"><img src="assets/avatar-256.png" alt="守岸人" width="36" height="36"></div>
+        <div class="brand-mark">潮</div>
         <div class="brand-text">
           <h1>鸣潮自动兑换</h1>
           <span>WuWa Auto Redeem</span>
@@ -37,7 +37,7 @@
         <button id="btnTheme" class="theme-btn" title="切换深色 / 浅色主题">
           <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4.2"/><path d="M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2M5.4 5.4l1.6 1.6M17 17l1.6 1.6M18.6 5.4L17 7M7 17l-1.6 1.6"/></svg>
         </button>
-        <span class="ver" id="verLabel">v0.8.1</span>
+        <span class="ver" id="verLabel">v0.8.2</span>
       </div>
     </aside>
 
@@ -45,16 +45,16 @@
     <main class="main">
       <!-- 兑换页 -->
       <section class="page active" id="page-redeem">
-        <header class="page-head">
-          <div>
+        <section class="hero hero-redeem">
+          <div class="hero-copy">
             <h2>自动兑换</h2>
             <p>粘贴兑换码 → 点「立即兑换」→ 程序自动开跑，用过和过期的会自动跳过</p>
+            <div class="hero-tools">
+              <button id="btnToGame" class="btn btn-mini" title="把鸣潮窗口切到前台方便观察（只是看，不影响后台流程）">▣ 切到鸣潮窗口</button>
+              <div class="head-badge" id="runBadge">就绪</div>
+            </div>
           </div>
-          <div class="head-tools">
-            <button id="btnToGame" class="btn btn-mini" title="把鸣潮窗口切到前台方便观察（只是看，不影响后台流程）">▣ 切到鸣潮窗口</button>
-            <div class="head-badge" id="runBadge">就绪</div>
-          </div>
-        </header>
+        </section>
 
         <div class="control-card">
           <div id="modeBar" class="mode-bar bg">运行模式：真后台（消息投递 · 完全不占用鼠标键盘 · 不会把游戏切到前台 · 按 F10 停止 · 窗口不要最小化）</div>
@@ -333,15 +333,6 @@
           </div>
           <button id="btnSaveConfig" class="btn btn-primary">保存设置</button>
         </header>
-        <section class="hero">
-          <div class="hero-copy">
-            <span class="hero-badge">本地真后台 · 不占用鼠标键盘</span>
-            <h2>鸣潮自动兑换</h2>
-            <p>粘贴兑换码交给它自己跑，用过和过期的自动跳过；<br>奖励兑换完会顺手去邮箱领一遍。</p>
-          </div>
-          <div class="hero-art" aria-hidden="true"></div>
-        </section>
-
         <div class="card settings-card" id="settingsForm"></div>
 
         <div class="notice notice-guide">
@@ -375,6 +366,24 @@
         </div>
 
         <!-- 关于：反馈渠道 + 版权 + 版本 + 检查更新 -->
+        <section class="about-hero">
+          <img class="ah-avatar" src="assets/avatar-256.png" alt="守岸人">
+          <div class="ah-body">
+            <div class="ah-head">
+              <h2>鸣潮自动兑换</h2>
+              <span class="ah-ver" id="ahVer">v0.8.2</span>
+            </div>
+            <p class="ah-sub">鸣潮 · 兑换码自动化助手 · 本地真后台</p>
+            <p class="ah-meta" id="ahMeta">Windows · Python · 单机运行</p>
+            <div class="ah-actions">
+              <button class="btn btn-primary btn-mini" id="btnCheckUpdate">检查更新</button>
+              <a class="btn btn-mini" id="linkGithub2" href="https://github.com/Moore-king/wwautocode"
+                 target="_blank" rel="noopener noreferrer">项目主页</a>
+              <button class="btn btn-mini" id="btnFeedback2">提供反馈</button>
+            </div>
+          </div>
+        </section>
+
         <div class="about-card">
           <div class="about-title">关于</div>
 
@@ -388,9 +397,8 @@
             </div>
             <div class="about-txt">
               <strong>提供反馈</strong>
-              <small>遇到识别不准、兑换失败等问题？加 QQ 反馈，或到 GitHub 提 Issue。</small>
+              <small>遇到识别不准、兑换失败等问题？加 QQ 反馈，或到 GitHub 提 Issue（按钮在上方）。</small>
             </div>
-            <button class="btn btn-mini about-btn" id="btnFeedback">提供反馈</button>
           </div>
 
           <div class="about-row">
@@ -404,9 +412,8 @@
             </div>
             <div class="about-txt">
               <strong>关于</strong>
-              <small id="aboutCopyright">© 版权所有 2026, Moore-king. 当前版本 v0.8.1</small>
+              <small id="aboutCopyright">© 版权所有 2026, Moore-king. 当前版本 v0.8.2</small>
             </div>
-            <button class="btn btn-mini about-btn" id="btnCheckUpdate">检查更新</button>
           </div>
 
           <div class="about-links">
@@ -423,6 +430,6 @@
   </div>
 
   <div id="toast" class="toast"></div>
-  <script src="app.js?v=20261207d"></script>
+  <script src="app.js?v=20261207e"></script>
 </body>
 </html>

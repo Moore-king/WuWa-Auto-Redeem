@@ -693,6 +693,10 @@ async function loadVersion() {
     if (cp) cp.textContent = `${v.copyright}. 当前版本 ${v.version}`;
     const gh = $("#linkGithub");
     if (gh) gh.href = v.github_url;
+    const gh2 = $("#linkGithub2");
+    if (gh2) gh2.href = v.github_url;
+    const av = $("#ahVer");
+    if (av) av.textContent = v.version;
     const qq = $("#btnCopyQQ");
     if (qq) qq.textContent = `QQ ${v.qq}`;
     const nt = $("#aboutNote");
@@ -722,6 +726,13 @@ async function copyText(text) {
     return false;
   }
 }
+
+async function feedbackAction() {
+  const qq = versionInfo?.qq || "2132661428";
+  const ok = await copyText(qq);
+  toast(ok ? `QQ ${qq} 已复制，可直接加好友反馈` : `反馈 QQ：${qq}`);
+}
+$("#btnFeedback2")?.addEventListener("click", feedbackAction);
 
 $("#btnFeedback")?.addEventListener("click", async () => {
   const qq = versionInfo?.qq || "2132661428";

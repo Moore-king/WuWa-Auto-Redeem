@@ -966,3 +966,198 @@ html.theme-switching *{transition:none !important;animation:none !important}
 
 /* 切换主题的瞬间禁用过渡（否则深色变量到浅色变量之间会闪一帧白字白底） */
 html.theme-switching *{transition:none !important;animation:none !important}
+
+/* ============================================================
+   2026-12-07 二次调整
+   1) banner 挪到兑换页顶部，顶替原来的「自动兑换 + 副标题」
+   2) 关于区改成信息卡（参考三月七「关于」：头像+名称+版本+按钮）
+   3) 侧边栏品牌改文字标记，避免和窗口图标"同一个头像出现两次"
+   ============================================================ */
+
+/* 侧边栏文字标记（青色方块 + 「潮」） */
+.brand-mark{
+  width:36px;height:36px;border-radius:10px;flex-shrink:0;
+  display:grid;place-items:center;font-size:16px;font-weight:500;letter-spacing:0;
+  background:linear-gradient(135deg,#4fd1c5,#2a8f8a);color:#06211d;
+  box-shadow:none;
+}
+html[data-theme="light"] .brand-mark{background:linear-gradient(135deg,#17b3a3,#0d8378);color:#fff}
+
+/* 兑换页 hero：标题 + 描述 + 右上角工具 */
+.hero-redeem{min-height:212px;margin-bottom:16px;align-items:center}
+.hero-redeem .hero-copy{padding:26px 32px;max-width:60%}
+.hero-redeem .hero-copy h2{font-size:30px;font-weight:300;margin-bottom:7px}
+.hero-redeem .hero-copy p{font-size:12.5px;color:rgba(255,255,255,.72);line-height:1.7}
+.hero-tools{position:relative;z-index:2;display:flex;gap:8px;align-items:center;margin-top:15px}
+.hero-tools .btn-mini{
+  background:rgba(255,255,255,.10);border:1px solid rgba(255,255,255,.16);
+  color:rgba(255,255,255,.86);
+}
+.hero-tools .btn-mini:hover{background:rgba(255,255,255,.17);color:#fff;border-color:rgba(255,255,255,.28)}
+.hero-tools .head-badge{
+  background:rgba(255,255,255,.10);border:1px solid rgba(255,255,255,.16);
+  color:rgba(255,255,255,.82);
+}
+.hero-tools .head-badge.running{color:#7ee8c9;border-color:rgba(126,232,201,.42);box-shadow:none}
+
+/* 关于信息卡 */
+.about-hero{
+  position:relative;overflow:hidden;display:flex;gap:18px;align-items:flex-start;
+  padding:24px 26px;border-radius:var(--radius);margin-bottom:14px;
+  background:linear-gradient(120deg,rgba(79,209,197,.10),rgba(90,167,216,.05));
+  border:1px solid var(--line);
+}
+.about-hero::after{
+  content:"";position:absolute;right:34px;top:50%;transform:translateY(-50%);
+  width:132px;height:132px;background:url("assets/logo.svg") center/contain no-repeat;
+  opacity:.10;pointer-events:none;
+}
+.ah-avatar{
+  width:64px;height:64px;border-radius:16px;flex-shrink:0;object-fit:cover;
+  border:1px solid rgba(255,255,255,.14);box-shadow:0 6px 18px rgba(0,0,0,.22);
+}
+.ah-head{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:5px}
+.ah-head h2{font-size:21px;font-weight:500;letter-spacing:.2px}
+.ah-ver{
+  font-size:11px;padding:2px 9px;border-radius:20px;
+  background:rgba(79,209,197,.14);color:var(--accent);border:1px solid rgba(79,209,197,.30);
+}
+.ah-sub{font-size:12.5px;color:var(--txt);opacity:.82}
+.ah-meta{font-size:11.5px;color:var(--muted);margin-top:3px}
+.ah-actions{display:flex;gap:8px;margin-top:14px;flex-wrap:wrap;align-items:center}
+.ah-actions .btn-mini{background:var(--card);border:1px solid var(--line);color:var(--txt)}
+.ah-actions .btn-primary{background:var(--accent);border:1px solid transparent;color:#08211d}
+html[data-theme="light"] .about-hero{
+  background:linear-gradient(120deg,rgba(15,156,143,.09),rgba(37,99,168,.05));
+  border-color:rgba(15,23,42,.09);
+}
+html[data-theme="light"] .about-hero::after{opacity:.07}
+html[data-theme="light"] .ah-avatar{border-color:rgba(15,23,42,.10);box-shadow:0 6px 18px rgba(15,23,42,.12)}
+html[data-theme="light"] .ah-ver{background:rgba(15,156,143,.10);color:#0f7a58;border-color:rgba(15,156,143,.26)}
+html[data-theme="light"] .ah-actions .btn-primary{color:#fff}
+html[data-theme="light"] .ah-actions .btn-mini{background:#fff;color:var(--txt)}
+
+/* 悬浮窗面板的「鼠标按键」小标签：浅色下别再是亮青渐变实底 */
+html[data-theme="light"] .fg-key{
+  background:rgba(15,156,143,.12);color:#0b5e58;
+  border:1px solid rgba(15,156,143,.20);font-weight:500;
+}
+html[data-theme="light"] .fg-list-compact .fg-row{background:var(--card2)}
+
+/* ============================================================
+   2026-12-07 二次调整
+   1) banner 挪到兑换页顶部，顶替原来的「自动兑换 + 副标题」
+   2) 关于区改成信息卡（参考三月七「关于」：头像+名称+版本+按钮）
+   3) 侧边栏品牌改文字标记，避免和窗口图标"同一个头像出现两次"
+   ============================================================ */
+
+/* 侧边栏文字标记（青色方块 + 「潮」） */
+.brand-mark{
+  width:36px;height:36px;border-radius:10px;flex-shrink:0;
+  display:grid;place-items:center;font-size:16px;font-weight:500;letter-spacing:0;
+  background:linear-gradient(135deg,#4fd1c5,#2a8f8a);color:#06211d;
+  box-shadow:none;
+}
+html[data-theme="light"] .brand-mark{background:linear-gradient(135deg,#17b3a3,#0d8378);color:#fff}
+
+/* 兑换页 hero：标题 + 描述 + 右上角工具 */
+.hero-redeem{min-height:212px;margin-bottom:16px;align-items:center}
+.hero-redeem .hero-copy{padding:26px 32px;max-width:60%}
+.hero-redeem .hero-copy h2{font-size:30px;font-weight:300;margin-bottom:7px}
+.hero-redeem .hero-copy p{font-size:12.5px;color:rgba(255,255,255,.72);line-height:1.7}
+.hero-tools{position:relative;z-index:2;display:flex;gap:8px;align-items:center;margin-top:15px}
+.hero-tools .btn-mini{
+  background:rgba(255,255,255,.10);border:1px solid rgba(255,255,255,.16);
+  color:rgba(255,255,255,.86);
+}
+.hero-tools .btn-mini:hover{background:rgba(255,255,255,.17);color:#fff;border-color:rgba(255,255,255,.28)}
+.hero-tools .head-badge{
+  background:rgba(255,255,255,.10);border:1px solid rgba(255,255,255,.16);
+  color:rgba(255,255,255,.82);
+}
+.hero-tools .head-badge.running{color:#7ee8c9;border-color:rgba(126,232,201,.42);box-shadow:none}
+
+/* 关于信息卡 */
+.about-hero{
+  position:relative;overflow:hidden;display:flex;gap:18px;align-items:flex-start;
+  padding:24px 26px;border-radius:var(--radius);margin-bottom:14px;
+  background:linear-gradient(120deg,rgba(79,209,197,.10),rgba(90,167,216,.05));
+  border:1px solid var(--line);
+}
+.about-hero::after{
+  content:"";position:absolute;right:34px;top:50%;transform:translateY(-50%);
+  width:132px;height:132px;background:url("assets/logo.svg") center/contain no-repeat;
+  opacity:.10;pointer-events:none;
+}
+.ah-avatar{
+  width:64px;height:64px;border-radius:16px;flex-shrink:0;object-fit:cover;
+  border:1px solid rgba(255,255,255,.14);box-shadow:0 6px 18px rgba(0,0,0,.22);
+}
+.ah-head{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:5px}
+.ah-head h2{font-size:21px;font-weight:500;letter-spacing:.2px}
+.ah-ver{
+  font-size:11px;padding:2px 9px;border-radius:20px;
+  background:rgba(79,209,197,.14);color:var(--accent);border:1px solid rgba(79,209,197,.30);
+}
+.ah-sub{font-size:12.5px;color:var(--txt);opacity:.82}
+.ah-meta{font-size:11.5px;color:var(--muted);margin-top:3px}
+.ah-actions{display:flex;gap:8px;margin-top:14px;flex-wrap:wrap;align-items:center}
+.ah-actions .btn-mini{background:var(--card);border:1px solid var(--line);color:var(--txt)}
+.ah-actions .btn-primary{background:var(--accent);border:1px solid transparent;color:#08211d}
+html[data-theme="light"] .about-hero{
+  background:linear-gradient(120deg,rgba(15,156,143,.09),rgba(37,99,168,.05));
+  border-color:rgba(15,23,42,.09);
+}
+html[data-theme="light"] .about-hero::after{opacity:.07}
+html[data-theme="light"] .ah-avatar{border-color:rgba(15,23,42,.10);box-shadow:0 6px 18px rgba(15,23,42,.12)}
+html[data-theme="light"] .ah-ver{background:rgba(15,156,143,.10);color:#0f7a58;border-color:rgba(15,156,143,.26)}
+html[data-theme="light"] .ah-actions .btn-primary{color:#fff}
+html[data-theme="light"] .ah-actions .btn-mini{background:#fff;color:var(--txt)}
+
+/* 悬浮窗面板的「鼠标按键」小标签：浅色下别再是亮青渐变实底 */
+html[data-theme="light"] .fg-key{
+  background:rgba(15,156,143,.12);color:#0b5e58;
+  border:1px solid rgba(15,156,143,.20);font-weight:500;
+}
+html[data-theme="light"] .fg-list-compact .fg-row{background:var(--card2)}
+
+/* 宽屏下内容居中，右侧不留一条死白 */
+.page{margin:0 auto;max-width:1020px}
+
+/* 统计数字：深色下用亮色（远距离也醒目），浅色下压深保证对比度 */
+html[data-theme="light"] .stat-success .stat-num{color:#0f7a58}
+html[data-theme="light"] .stat-failed .stat-num{color:#b3362b}
+html[data-theme="light"] .stat-skipped .stat-num{color:#8f5c07}
+html[data-theme="light"] .stat-pending .stat-num{color:#2c5aa0}
+html[data-theme="light"] .stat-limit .stat-num{color:#2c5aa0}
+html[data-theme="light"] .stat-limit.full .stat-num{color:#8f5c07}
+
+/* 统计数字：深色下用亮色（远距离也醒目），浅色下压深保证对比度 */
+html[data-theme="light"] .stat-success .stat-num{color:#0f7a58}
+html[data-theme="light"] .stat-failed .stat-num{color:#b3362b}
+html[data-theme="light"] .stat-skipped .stat-num{color:#8f5c07}
+html[data-theme="light"] .stat-pending .stat-num{color:#2c5aa0}
+html[data-theme="light"] .stat-limit .stat-num{color:#2c5aa0}
+html[data-theme="light"] .stat-limit.full .stat-num{color:#8f5c07}
+
+/* 统计框下方的彩色小标签 + 图例文字：浅色下同样压深（数字改了，标签也不能漏） */
+html[data-theme="light"] .stat-label.ok{color:#0f7a58}
+html[data-theme="light"] .stat-label.err{color:#b3362b}
+html[data-theme="light"] .stat-label.warn{color:#8f5c07}
+html[data-theme="light"] .stat-label.pending{color:#2c5aa0}
+html[data-theme="light"] .lg-pending{color:#2c5aa0}
+html[data-theme="light"] .stat-tip{color:var(--muted)}
+
+/* 统计框下方的彩色小标签 + 图例文字：浅色下同样压深（数字改了，标签也不能漏） */
+html[data-theme="light"] .stat-label.ok{color:#0f7a58}
+html[data-theme="light"] .stat-label.err{color:#b3362b}
+html[data-theme="light"] .stat-label.warn{color:#8f5c07}
+html[data-theme="light"] .stat-label.pending{color:#2c5aa0}
+html[data-theme="light"] .lg-pending{color:#2c5aa0}
+html[data-theme="light"] .stat-tip{color:var(--muted)}
+
+/* 关于卡：主按钮要压过 .btn-mini 的底色 */
+.about-hero .ah-actions .btn.btn-primary{
+  background:var(--accent);color:#08211d;border:1px solid transparent;
+}
+html[data-theme="light"] .about-hero .ah-actions .btn.btn-primary{color:#fff}
