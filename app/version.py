@@ -62,12 +62,15 @@
             已用记录带账号标签，已用列表只显示当前账号的记录；
             banner 背景改为虚化的海水纹理（左半边不再死黑）；
             窗口标题改为「WuWa Auto Redeem · 鸣潮自动兑换」；关于区去掉粗边框空盒
+    0.8.4 = 账号可编辑（改名/改服务器/改 UID，空名自动回退「默认账号」）；
+            关于区收敛成一个 banner：版本/描述/版权/三个按钮/GitHub/QQ 全在同一张卡里，
+            删掉下面两张重复的信息卡
 等流程稳定、模板齐全、你自己用顺了，再提到 1.0 正式版。
 """
 from __future__ import annotations
 
 # 纯数字版本，给 exe 的 VERSIONINFO 用（不能带 "v"）
-VERSION = "0.8.3"
+VERSION = "0.8.4"
 # 带前缀的显示版本，给界面用
 VERSION_DISPLAY = f"v{VERSION}"
 # 软件全名

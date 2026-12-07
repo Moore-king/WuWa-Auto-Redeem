@@ -129,6 +129,7 @@ function renderAccountList() {
         <small>${esc(a.server || "国服")}${a.uid ? " · UID " + esc(a.uid) : " · 未绑定 UID"}${a.note ? " · " + esc(a.note) : ""}</small>
       </div>
       <div class="acc-ops">
+        <button class="btn btn-mini" data-act="edit" data-id="${esc(a.id)}">编辑</button>
         ${a.id === cur ? "" : `<button class="btn btn-mini" data-act="switch" data-id="${esc(a.id)}">切换</button>`}
         ${list.length > 1 ? `<button class="btn btn-mini" data-act="del" data-id="${esc(a.id)}">删除</button>` : ""}
       </div>
@@ -145,31 +146,52 @@ async function loadAccounts() {
 
 $("#btnAccountCard")?.addEventListener("click", () => gotoPage("accounts"));
 
+function openAccountForm(acc) {
+  const f = $("#accountForm");
+  if (!f) return;
+  f.hidden = false;
+  $("#accEditId").value = acc?.id || "";
+  $("#accNameInput").value = acc?.name || "";
+  $("#accServerInput").value = acc?.server || "国服";
+  $("#accUidInput").value = acc?.uid || "";
+  $("#accSubmitBtn").textContent = acc ? "保存修改" : "保存";
+  $("#accNameInput")?.focus();
+}
+function closeAccountForm() {
+  const f = $("#accountForm");
+  if (!f) return;
+  f.hidden = true;
+  $("#accEditId").value = "";
+  $("#accNameInput").value = "";
+  $("#accUidInput").value = "";
+}
+
 $("#btnAddAccount")?.addEventListener("click", () => {
   const f = $("#accountForm");
   if (!f) return;
-  f.hidden = !f.hidden;
-  if (!f.hidden) $("#accNameInput")?.focus();
+  if (f.hidden) openAccountForm(null);
+  else closeAccountForm();
 });
+$("#accCancelBtn")?.addEventListener("click", closeAccountForm);
 
 $("#accountForm")?.addEventListener("submit", async (e) => {
   e.preventDefault();
   const name = $("#accNameInput")?.value.trim();
   if (!name) { toast("给账号起个名字"); return; }
+  const editId = $("#accEditId")?.value || "";
   const r = await post("/api/accounts", {
-    action: "add",
+    action: editId ? "update" : "add",
+    id: editId,
     name,
     server: $("#accServerInput")?.value || "国服",
     uid: $("#accUidInput")?.value.trim() || "",
   });
   if (r && r.ok) {
-    accountsState = r;
+    if (r.list) accountsState = r; else await loadAccounts();
     renderAccountList();
     renderAccountCard();
-    $("#accountForm").hidden = true;
-    $("#accNameInput").value = "";
-    $("#accUidInput").value = "";
-    toast(`已添加账号「${name}」`);
+    closeAccountForm();
+    toast(editId ? `已保存「${name}」` : `已添加账号「${name}」`);
   } else {
     toast(r?.message || "添加失败");
   }
@@ -180,6 +202,11 @@ $("#accountList")?.addEventListener("click", async (e) => {
   if (!btn) return;
   const id = btn.dataset.id;
   const act = btn.dataset.act;
+  if (act === "edit") {
+    const acc = (accountsState?.list || []).find(a => a.id === id);
+    openAccountForm(acc || null);
+    return;
+  }
   if (act === "switch") {
     const r = await post("/api/accounts", { action: "switch", id });
     if (r && r.ok) {
