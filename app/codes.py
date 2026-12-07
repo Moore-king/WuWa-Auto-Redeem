@@ -383,6 +383,31 @@ class CodeBook:
         with self._lock:
             return [dict(u) for u in self.used]
 
+    def purge_account(self, account: str) -> int:
+        """删掉某账号的全部已用记录 + 它的码库文件，返回删掉的记录条数。
+
+        删除账号要"连锅端"（2026-12-08 用户要求）：账号没了，记录留着只会
+        变成孤儿（显示成别的账号的记录），越看越乱。
+        """
+        acc = (account or "").strip()
+        removed = 0
+        with self._lock:
+            before = len(self.used)
+            self.used = [u for u in self.used if (u.get("account") or "") != acc]
+            removed = before - len(self.used)
+            if removed:
+                self._save_used()
+            if acc and acc == self.account:
+                self.codes = []
+                self._save_codes()
+            try:
+                p = codes_path_for(acc)
+                if acc and p.exists():
+                    p.unlink()
+            except Exception:
+                pass
+        return removed
+
     def clear_used(self) -> None:
         with self._lock:
             self.used = []

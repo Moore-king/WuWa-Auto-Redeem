@@ -229,12 +229,19 @@ $("#accountList")?.addEventListener("click", async (e) => {
       toast(r?.message || "切换失败");
     }
   } else if (act === "del") {
+    const acc = (accountsState?.list || []).find(a => a.id === id);
+    const name = acc?.name || "这个账号";
+    if (!confirm(`删除账号「${name}」会同时删除它的全部兑换记录和待兑换码，确定吗？`)) return;
     const r = await post("/api/accounts", { action: "delete", id });
     if (r && r.ok) {
       accountsState = r;
       renderAccountList();
       renderAccountCard();
-      toast("账号已删除（它的兑换记录仍保留在已用列表里）");
+      const n = r.removed_records || 0;
+      toast(n ? `已删除「${name}」，同时清掉 ${n} 条兑换记录` : `已删除「${name}」`);
+      if ($("#page-codes")?.classList.contains("active")) {
+        try { await loadCodes(); renderUsed(); } catch (err) { /* 忽略 */ }
+      }
     } else {
       toast(r?.message || "删除失败");
     }

@@ -731,10 +731,18 @@ class APIHandler(SimpleHTTPRequestHandler):
                                      note=body.get("note"))
                     self._json({"ok": ok})
                 elif act == "delete":
-                    ok, msg = _acc.remove(str(body.get("id") or ""))
+                    target = str(body.get("id") or "")
+                    ok, msg = _acc.remove(target)
+                    removed = 0
+                    if ok:
+                        # 连锅端：这个账号的已用记录 + 码库一起清掉
+                        try:
+                            removed = codebook.purge_account(target)
+                        except Exception:
+                            removed = 0
                     snap = _acc.snapshot()
                     snap.pop("ok", None)
-                    self._json({"ok": ok, "message": msg, **snap})
+                    self._json({"ok": ok, "message": msg, "removed_records": removed, **snap})
                 else:
                     self._json({"ok": False, "message": "未知操作"})
                 return
