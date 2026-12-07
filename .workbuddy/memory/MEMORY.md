@@ -289,3 +289,12 @@ python -m PyInstaller build_exe.spec --noconfirm --clean   # 打包（或双击 
      加 UTF-8 BOM 更糟（首行 `@echo off` 被 BOM 污染）。中文说明一律放 README。
    - 2026-12-07 重装后版本：opencv-python-headless 5.1.0 / numpy 2.5.5 /
      pywin32 312 / pillow 13.0.0，**全量回归全绿**（CV5 兼容）。
+22. **界面设计规范（v0.8.0 起，别改回去）**：
+   - 层次靠**底色分层**，不要用亮色描边；边框一律 `rgba(255,255,255,.07)`。
+   - 标题大而细：页面标题 28px / 字重 300；正文 13px；小字 12px。
+   - **单一强调色**（青 `#4fd1c5`）；绿/红/黄只作语义色且降饱和。
+   - 深/浅双主题：颜色一律走 `--bg/--card/--field/--txt/--muted/--line` 等变量，
+     **禁止再写死 `#0c1320` 这类深色字面量**（浅色主题会留深块）。
+   - 长说明收进 `details.help-details`，不要一屏铺 5 段文字。
+   - 首屏不加淡入动画（`firstPaint` / `.no-anim`）。
+   - logo 源文件在 `assets/logo/`，界面用 `app/gui/assets/logo.svg`。
