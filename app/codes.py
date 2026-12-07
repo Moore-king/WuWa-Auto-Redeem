@@ -43,14 +43,66 @@ RESULT_LABELS = {
 SKIPPABLE_RESULTS = ("success", "used", "typeused", "expired", "invalid")
 
 
+# 每个账号一份码库：data/codes.<账号id>.json
+# 「待兑换库」的语义（2026-12-08 用户明确）：它是**当前这批还没兑完的码**，
+# 不是历史池。A 号兑完就该空；换 B 号是另一批码，不该看到 A 的残留。
+CODES_DIR = CODES_PATH.parent
+
+
+def codes_path_for(account: str) -> Path:
+    acc = (account or "default").strip() or "default"
+    return CODES_DIR / f"codes.{acc}.json"
+
+
 class CodeBook:
-    def __init__(self, codes_path: Path = CODES_PATH, used_path: Path = USED_PATH):
-        self.codes_path = codes_path
+    def __init__(self, codes_path: Path | None = None, used_path: Path = USED_PATH,
+                 account: str = "default"):
+        self.account = (account or "default").strip() or "default"
         self.used_path = used_path
         self._lock = threading.RLock()
         self.codes: List[Dict[str, Any]] = []
         self.used: List[Dict[str, Any]] = []
+        # 显式给了路径（测试用）就用它，否则按账号定位
+        self._fixed_path = codes_path
+        self.codes_path = codes_path or codes_path_for(self.account)
         self._load()
+        self._migrate_legacy()
+
+    def _migrate_legacy(self) -> None:
+        """老版本的单个 codes.json → 归到当前账号（只在目标文件为空时迁移一次）。"""
+        legacy = CODES_DIR / "codes.json"
+        if self._fixed_path is not None or not legacy.exists():
+            return
+        if self.codes_path.exists():
+            return
+        try:
+            raw = json.loads(legacy.read_text(encoding="utf-8"))
+            self.codes = [self._normalize(x) for x in raw]
+            self._save_codes()
+        except Exception:
+            pass
+
+    def switch_account(self, account: str) -> None:
+        """切换账号：先存当前，再按新账号重新加载码库（已用记录是共享文件，按字段过滤）。"""
+        acc = (account or "default").strip() or "default"
+        if acc == self.account:
+            return
+        with self._lock:
+            try:
+                self._save_codes()
+            except Exception:
+                pass
+            self.account = acc
+            if self._fixed_path is None:
+                self.codes_path = codes_path_for(acc)
+            self.codes = []
+            if self.codes_path.exists():
+                try:
+                    raw = json.loads(self.codes_path.read_text(encoding="utf-8"))
+                    self.codes = [self._normalize(x) for x in raw]
+                except Exception:
+                    self.codes = []
+            self._load()
 
     # ---------- 持久化 ----------
     def _load(self) -> None:
@@ -304,10 +356,8 @@ class CodeBook:
             else:
                 self.used.append(rec)
             self._save_used()
-            # 单账号：出结果就从码库移出（保持库干净）。
-            # 多账号：**不能移出** —— 别的账号还要兑这个码（前瞻码各账号一次）。
-            if not keep_for_others:
-                self._drop_from_codes(code)
+            # 出结果就从**本账号**的码库移出（每个账号一份码库，互不影响）
+            self._drop_from_codes(code)
 
     def _drop_from_codes(self, code: str) -> bool:
         """把码从 codes.json（待兑换库）里删除。返回是否真的删掉了。"""
@@ -419,4 +469,12 @@ class CodeBook:
             return out
 
 
-codebook = CodeBook()
+def _current_account() -> str:
+    try:
+        from .accounts import accounts
+        return str(accounts.current_account().get("id") or "default")
+    except Exception:
+        return "default"
+
+
+codebook = CodeBook(account=_current_account())

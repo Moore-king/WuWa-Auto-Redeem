@@ -73,14 +73,17 @@
             「关于」里删掉和「项目主页」重复的 GitHub 源码链接
     0.8.8 = 账号隔离修正（重要）：原来「跳过已兑过的码」是全局判断，导致
             A 账号兑过的前瞻码 B 账号直接跳过 —— 与"每个账号各兑一次"相悖。
-            现在 is_used / pending / library_view 全部按当前账号判断；
-            多账号时出结果**不把码从码库移出**（留给别的号兑），单账号行为不变
+            现在 is_used / pending / library_view 全部按当前账号判断
+    0.9 = 待兑换库按账号独立（用户指出的正解）：它表示"当前这批还没兑完的码"，
+          不是历史池。每个账号一份 data/codes.<账号>.json，兑完即从本账号移出；
+          切账号时码库跟着切换，A 的残留不会出现在 B 的待兑换库里；
+          旧的 data/codes.json 自动迁移到当前账号
 等流程稳定、模板齐全、你自己用顺了，再提到 1.0 正式版。
 """
 from __future__ import annotations
 
 # 纯数字版本，给 exe 的 VERSIONINFO 用（不能带 "v"）
-VERSION = "0.8.8"
+VERSION = "0.9.0"
 # 带前缀的显示版本，给界面用
 VERSION_DISPLAY = f"v{VERSION}"
 # 软件全名

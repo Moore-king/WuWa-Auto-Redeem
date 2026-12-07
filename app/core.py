@@ -880,8 +880,7 @@ class Redeemer:
                 if not self._dialog_open():
                     self.log(f"兑换弹窗已关闭，判定提交成功: {code}", LogLevel.OK)
                     self._save_result_shot(f"result_{code}")
-                    codebook.record(code, "success", account=_current_account_id(),
-                                    keep_for_others=_multi_account())
+                    codebook.record(code, "success", account=_current_account_id())
                     return "success"
                 time.sleep(0.3)
             self.log(f"提交后 {timeout:g} 秒内没有结果提示: {code}", LogLevel.WARN)
@@ -907,8 +906,7 @@ class Redeemer:
                     self.log(f"{label}: {code}", lvl)
                     self._save_result_shot(f"result_{code}")
                     # 记录结果类型：界面按它给已用记录着色（成功/已使用/过期/无效…）
-                    codebook.record(code, kind, account=_current_account_id(),
-                                    keep_for_others=_multi_account())
+                    codebook.record(code, kind, account=_current_account_id())
                     if outcome == "success":
                         # 成功弹窗是独立弹窗，点它的「确认」关掉
                         self._close_success_dialog()

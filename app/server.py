@@ -714,7 +714,14 @@ class APIHandler(SimpleHTTPRequestHandler):
                     snap.pop("ok", None)
                     self._json({"ok": True, "account": acc, **snap})
                 elif act == "switch":
-                    ok = _acc.switch(str(body.get("id") or ""))
+                    target = str(body.get("id") or "")
+                    ok = _acc.switch(target)
+                    if ok:
+                        # 每个账号一份码库：切号后待兑换库换成那个号自己的
+                        try:
+                            codebook.switch_account(target)
+                        except Exception:
+                            pass
                     snap = _acc.snapshot()
                     snap.pop("ok", None)
                     self._json({"ok": ok, **snap})
