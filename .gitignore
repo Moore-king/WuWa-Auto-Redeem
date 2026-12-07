@@ -10,3 +10,4 @@ data/floatlog_state.json
 assets/templates/_preview.png
 data/accounts.json
 data/accounts.json.bak-*
+data/used_codes.json.bak-*
