@@ -1008,11 +1008,6 @@ html[data-theme="light"] .brand-mark{background:linear-gradient(135deg,#17b3a3,#
   background:linear-gradient(120deg,rgba(79,209,197,.10),rgba(90,167,216,.05));
   border:1px solid var(--line);
 }
-.about-hero::after{
-  content:"";position:absolute;right:34px;top:50%;transform:translateY(-50%);
-  width:104px;height:104px;background:url("assets/logo.svg") center/contain no-repeat;
-  opacity:.07;pointer-events:none;
-}
 .ah-avatar{
   width:64px;height:64px;border-radius:16px;flex-shrink:0;object-fit:cover;
   border:1px solid rgba(255,255,255,.14);box-shadow:0 6px 18px rgba(0,0,0,.22);
@@ -1032,7 +1027,6 @@ html[data-theme="light"] .about-hero{
   background:linear-gradient(120deg,rgba(15,156,143,.09),rgba(37,99,168,.05));
   border-color:rgba(15,23,42,.09);
 }
-html[data-theme="light"] .about-hero::after{opacity:.05}
 html[data-theme="light"] .ah-avatar{border-color:rgba(15,23,42,.10);box-shadow:0 6px 18px rgba(15,23,42,.12)}
 html[data-theme="light"] .ah-ver{background:rgba(15,156,143,.10);color:#0f7a58;border-color:rgba(15,156,143,.26)}
 html[data-theme="light"] .ah-actions .btn-primary{color:#fff}
@@ -1085,11 +1079,6 @@ html[data-theme="light"] .brand-mark{background:linear-gradient(135deg,#17b3a3,#
   background:linear-gradient(120deg,rgba(79,209,197,.10),rgba(90,167,216,.05));
   border:1px solid var(--line);
 }
-.about-hero::after{
-  content:"";position:absolute;right:34px;top:50%;transform:translateY(-50%);
-  width:104px;height:104px;background:url("assets/logo.svg") center/contain no-repeat;
-  opacity:.07;pointer-events:none;
-}
 .ah-avatar{
   width:64px;height:64px;border-radius:16px;flex-shrink:0;object-fit:cover;
   border:1px solid rgba(255,255,255,.14);box-shadow:0 6px 18px rgba(0,0,0,.22);
@@ -1109,7 +1098,6 @@ html[data-theme="light"] .about-hero{
   background:linear-gradient(120deg,rgba(15,156,143,.09),rgba(37,99,168,.05));
   border-color:rgba(15,23,42,.09);
 }
-html[data-theme="light"] .about-hero::after{opacity:.05}
 html[data-theme="light"] .ah-avatar{border-color:rgba(15,23,42,.10);box-shadow:0 6px 18px rgba(15,23,42,.12)}
 html[data-theme="light"] .ah-ver{background:rgba(15,156,143,.10);color:#0f7a58;border-color:rgba(15,156,143,.26)}
 html[data-theme="light"] .ah-actions .btn-primary{color:#fff}
