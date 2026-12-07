@@ -1168,19 +1168,26 @@ html[data-theme="light"] .about-hero .ah-actions .btn.btn-primary{color:#fff}
 /* 侧边栏账号卡：点它进账号页 */
 .account-card{
   display:flex;align-items:center;gap:10px;width:100%;text-align:left;
-  padding:9px 10px;margin:0 0 14px;border-radius:9px;cursor:pointer;
-  background:var(--hover);border:1px solid var(--line);
+  padding:9px 10px;margin:0 0 14px;border-radius:10px;cursor:pointer;
+  background:var(--card);border:1px solid rgba(79,209,197,.26);
   color:var(--txt);font-family:inherit;transition:.15s;
 }
-.account-card:hover{background:var(--card);border-color:rgba(79,209,197,.28)}
-.ac-mark{
-  width:28px;height:28px;border-radius:8px;flex-shrink:0;display:grid;place-items:center;
-  font-size:13px;font-weight:500;color:#06211d;
-  background:linear-gradient(135deg,#4fd1c5,#2a8f8a);
+.account-card:hover{background:var(--hover);border-color:rgba(79,209,197,.42)}
+html[data-theme="light"] .account-card{
+  background:#fff;border-color:rgba(15,156,143,.22);
 }
-html[data-theme="light"] .ac-mark{background:linear-gradient(135deg,#17b3a3,#0d8378);color:#fff}
+html[data-theme="light"] .account-card:hover{
+  background:#fff;border-color:rgba(15,156,143,.40);
+}
+.ac-mark{
+  width:32px;height:32px;border-radius:9px;flex-shrink:0;display:grid;place-items:center;
+  font-size:17px;font-weight:500;line-height:1;color:#fff;
+  background:linear-gradient(145deg,#30b3a6,#177a72);
+  box-shadow:0 2px 6px rgba(23,122,114,.28);
+}
+html[data-theme="light"] .ac-mark{background:linear-gradient(145deg,#20b7a6,#0d8378);color:#fff}
 .ac-text{display:flex;flex-direction:column;gap:1px;min-width:0}
-.ac-text strong{font-size:12.5px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ac-text strong{font-size:13px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .ac-text small{font-size:10.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .ac-arrow{width:14px;height:14px;margin-left:auto;flex-shrink:0;
   stroke:var(--muted);fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
@@ -1210,11 +1217,14 @@ html[data-theme="light"] .ac-mark{background:linear-gradient(135deg,#17b3a3,#0d8
 .acc-item.on{border-color:rgba(79,209,197,.38);background:rgba(79,209,197,.05)}
 html[data-theme="light"] .acc-item.on{background:rgba(15,156,143,.05);border-color:rgba(15,156,143,.30)}
 .acc-mark{
-  width:38px;height:38px;border-radius:11px;flex-shrink:0;display:grid;place-items:center;
-  font-size:15px;font-weight:500;background:var(--field-sub);color:var(--txt);
-  border:1px solid var(--line);
+  width:40px;height:40px;border-radius:12px;flex-shrink:0;display:grid;place-items:center;
+  font-size:20px;font-weight:500;line-height:1;
+  background:var(--field-sub);color:var(--muted);border:1px solid var(--line);
 }
-.acc-item.on .acc-mark{background:linear-gradient(135deg,#4fd1c5,#2a8f8a);color:#06211d;border-color:transparent}
+.acc-item.on .acc-mark{
+  background:linear-gradient(145deg,#30b3a6,#177a72);color:#fff;border-color:transparent;
+  box-shadow:0 3px 10px rgba(23,122,114,.28);
+}
 html[data-theme="light"] .acc-item.on .acc-mark{background:linear-gradient(135deg,#17b3a3,#0d8378);color:#fff}
 .acc-info{display:flex;flex-direction:column;gap:3px;min-width:0;flex:1}
 .acc-info strong{font-size:13.5px;font-weight:500;display:flex;align-items:center;gap:8px}
