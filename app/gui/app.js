@@ -872,8 +872,6 @@ async function loadVersion() {
     if (cp) cp.textContent = `${v.copyright}. 当前版本 ${v.version}`;
     const gh = $("#linkGithub");
     if (gh) gh.href = v.github_url;
-    const gh2 = $("#linkGithub2");
-    if (gh2) gh2.href = v.github_url;
     const av = $("#ahVer");
     if (av) av.textContent = v.version;
     const qq = $("#btnCopyQQ");
@@ -913,12 +911,6 @@ async function feedbackAction() {
 }
 $("#btnFeedback2")?.addEventListener("click", feedbackAction);
 
-$("#btnFeedback")?.addEventListener("click", async () => {
-  const qq = versionInfo?.qq || "2132661428";
-  const ok = await copyText(qq);
-  toast(ok ? `QQ ${qq} 已复制，可直接加好友反馈` : `反馈 QQ：${qq}`);
-});
-
 $("#btnCopyQQ")?.addEventListener("click", async () => {
   const qq = versionInfo?.qq || "2132661428";
   const ok = await copyText(qq);
@@ -950,7 +942,11 @@ $("#btnCheckUpdate")?.addEventListener("click", async () => {
 // 注意：gotoPage 必须放在文件末尾调用 —— TPL_STEPS / SETTING_FIELDS 都是
 // 后声明的 const，提前调用会踩到暂时性死区（TDZ）导致模板/设置页空白。
 gotoPage(location.hash.slice(1) || "redeem", false);
-loadCodes();
+// 账号必须和码库一起在启动时加载：侧边栏账号卡、以及「已用」的按账号过滤都依赖它。
+// 用 Promise.all 等两边都回来再渲染，避免"账号先到、码库还没到"时渲染出空列表。
+Promise.all([loadCodes(), loadAccounts()]).then(() => {
+  try { renderUsed(); } catch (e) { /* 忽略 */ }
+}).catch(() => {});
 loadVersion();
 poll();            // 先同步拉一次，首屏不空白
 startEvents();     // 之后交给推送（连不上会自动退回轮询）

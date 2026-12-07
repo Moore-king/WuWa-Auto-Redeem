@@ -114,7 +114,7 @@ input:focus-visible,select:focus-visible,summary:focus-visible{
 .btn-ghost:hover:not(:disabled){border-color:var(--accent);background:#22304a}
 .btn-ghost.danger:hover{color:var(--err);border-color:var(--err)}
 .btn-mini{padding:6px 12px;font-size:12px;background:var(--card2);color:var(--muted);border:1px solid var(--line);border-radius:7px;transition:.16s}
-.btn-mini:hover{color:var(--txt);border-color:var(--accent2);background:#22304a}
+.btn-mini:hover{color:var(--txt);border-color:var(--accent2);background:var(--hover)}
 .btn-mini.on{color:var(--accent);border-color:rgba(79,209,197,.45);background:rgba(79,209,197,.12)}
 .btn-mini:disabled{opacity:.45;cursor:not-allowed}
 
@@ -1327,3 +1327,25 @@ html[data-theme="light"] .log-warn .log-text{color:#8f5c07}
 html[data-theme="light"] .log-error .log-text{color:#b3362b}
 html[data-theme="light"] .log-line.log-info{border-left-color:rgba(37,99,168,.35)}
 html[data-theme="light"] .log-line:hover{background:rgba(15,23,42,.035)}
+
+/* ============================================================
+   浅色主题残留：警示块 / 过期标签 / 无效标签
+   原来是「深红底 + 浅粉字」，浅色页面上像一块伤疤
+   ============================================================ */
+html[data-theme="light"] .block-banner,
+html[data-theme="light"] .block-banner.block-banner{
+  background:rgba(192,57,43,.06);border-color:rgba(192,57,43,.22);
+}
+html[data-theme="light"] .block-title{color:#a8322a}
+html[data-theme="light"] .block-text{color:#6b4540}
+html[data-theme="light"] .block-actions .btn-mini{
+  background:#fff;border-color:rgba(192,57,43,.28);color:#a8322a;
+}
+html[data-theme="light"] .block-actions .btn-mini:hover{
+  background:rgba(192,57,43,.07);border-color:rgba(192,57,43,.45);color:#8f221c;
+}
+html[data-theme="light"] .pd-tag.pd-expired{background:rgba(224,166,60,.12);color:#8f5c07}
+html[data-theme="light"] .used-tag.ut-expired{background:rgba(224,166,60,.12);color:#8f5c07}
+html[data-theme="light"] .used-tag.ut-invalid{background:rgba(192,57,43,.10);color:#b3362b}
+html[data-theme="light"] .used-tag.ut-typeused{background:rgba(124,92,191,.10);color:#5b3fa0}
+html[data-theme="light"] .btn-mini:hover{background:var(--hover)}

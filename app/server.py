@@ -706,6 +706,9 @@ class APIHandler(SimpleHTTPRequestHandler):
                 # 不动窗口/托盘等用户没在界面上改过的参数
                 from .config import DEFAULTS as _DEF
                 keys = body.get("keys") or []
+                if isinstance(keys, str):
+                    keys = [keys]
+                keys = [k for k in keys if isinstance(k, str) and k]
                 reset = {}
                 for key in keys:
                     node = _DEF
@@ -735,6 +738,9 @@ class APIHandler(SimpleHTTPRequestHandler):
                     snap.pop("ok", None)
                     self._json({"ok": True, "account": acc, **snap})
                 elif act == "switch":
+                    if state.redeemer.is_running():
+                        self._json({"ok": False, "message": "任务运行中，先停止再切账号"})
+                        return
                     target = str(body.get("id") or "")
                     ok = _acc.switch(target)
                     if ok:
@@ -752,6 +758,9 @@ class APIHandler(SimpleHTTPRequestHandler):
                                      note=body.get("note"))
                     self._json({"ok": ok})
                 elif act == "delete":
+                    if state.redeemer.is_running():
+                        self._json({"ok": False, "message": "任务运行中，先停止再删除账号"})
+                        return
                     target = str(body.get("id") or "")
                     ok, msg = _acc.remove(target)
                     removed = 0
