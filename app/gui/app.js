@@ -834,6 +834,20 @@ async function loadSettings() {
 function getByPath(obj, path) {
   return path.split(".").reduce((o, k) => (o || {})[k], obj);
 }
+$("#btnResetConfig")?.addEventListener("click", async () => {
+  const ok = confirm("把所有设置参数恢复成出厂默认值吗？\n当前修改会立即被覆盖。");
+  if (!ok) return;
+  // 只重置界面里展示的这些项，账号/已用记录不受影响
+  const keys = SETTING_FIELDS.map(([key]) => key);
+  const r = await post("/api/config/reset", { keys });
+  if (r && r.ok) {
+    toast(`已恢复默认值（${r.reset.length} 项）`);
+    loadSettings();
+  } else {
+    toast("恢复失败");
+  }
+});
+
 $("#btnSaveConfig").addEventListener("click", async () => {
   const updates = {};
   $$("#settingsForm [data-key]").forEach(el => {

@@ -701,6 +701,27 @@ class APIHandler(SimpleHTTPRequestHandler):
             elif path == "/api/config":
                 config.update_many(body)
                 self._json({"ok": True, "config": config.all()})
+            elif path == "/api/config/reset":
+                # 一键恢复默认值：只重置前端指定的 key（设置页里那些），
+                # 不动窗口/托盘等用户没在界面上改过的参数
+                from .config import DEFAULTS as _DEF
+                keys = body.get("keys") or []
+                reset = {}
+                for key in keys:
+                    node = _DEF
+                    ok = True
+                    for part in str(key).split("."):
+                        if isinstance(node, dict) and part in node:
+                            node = node[part]
+                        else:
+                            ok = False
+                            break
+                    if ok:
+                        reset[str(key)] = node
+                if reset:
+                    config.update_many(reset)
+                self._json({"ok": bool(reset), "reset": list(reset.keys()),
+                            "config": config.all()})
             elif path == "/api/accounts":
                 # 账号增删切换。account 只是"已用记录的标签"，程序不切游戏登录态。
                 from .accounts import accounts as _acc

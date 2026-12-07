@@ -88,12 +88,14 @@
             孤儿记录，显示成别的账号的记录）；删除前弹确认框，删完提示清掉几条
     0.9.4 = 修「删掉当前账号后码库没跟着切」：purge_account 会把 CodeBook 置为
             无有效账号（不写回已删文件），再由 switch_account 切到新的当前账号
+    0.10 = 设置页加「恢复默认」：一键把 14 个参数改回 config.DEFAULTS 里的出厂值
+           （只重置设置页展示的项，账号/记录/窗口位置都不动），带确认框
 等流程稳定、模板齐全、你自己用顺了，再提到 1.0 正式版。
 """
 from __future__ import annotations
 
 # 纯数字版本，给 exe 的 VERSIONINFO 用（不能带 "v"）
-VERSION = "0.9.4"
+VERSION = "0.10.0"
 # 带前缀的显示版本，给界面用
 VERSION_DISPLAY = f"v{VERSION}"
 # 软件全名
