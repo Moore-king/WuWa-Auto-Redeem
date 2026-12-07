@@ -415,7 +415,7 @@ def _make_tray_icon(url: str):
         img = None
         try:
             from app.paths import res_root
-            p = res_root() / "app" / "gui" / "assets" / "avatar-256.png"
+            p = res_root() / "app" / "gui" / "assets" / "avatar-square.png"
             if p.is_file():
                 img = Image.open(p).convert("RGBA").resize((64, 64), Image.LANCZOS)
         except Exception:

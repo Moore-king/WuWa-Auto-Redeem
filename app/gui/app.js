@@ -116,7 +116,7 @@ function renderAccountCard() {
   const name = $("#acName"), meta = $("#acMeta");
   if (name) name.textContent = cur.name || "默认账号";
   const mark = $("#acMark");
-  if (mark) mark.textContent = markOf(cur.name);
+  if (mark && mark.tagName !== "IMG") mark.textContent = markOf(cur.name);
   if (meta) {
     const bits = [cur.server || "国服"];
     bits.push(cur.uid ? `UID ${cur.uid}` : "未绑定 UID");
@@ -131,7 +131,7 @@ function renderAccountList() {
   const cur = accountsState.current;
   box.innerHTML = list.map(a => `
     <div class="acc-item${a.id === cur ? " on" : ""}" data-id="${esc(a.id)}">
-      <div class="acc-mark">${esc(markOf(a.name))}</div>
+      <div class="acc-mark"><img src="assets/account-avatar.png" alt=""></div>
       <div class="acc-info">
         <strong>${esc(a.name)}${a.id === cur ? '<span class="acc-cur">当前</span>' : ""}</strong>
         <small>${esc(a.server || "国服")}${a.uid ? " · UID " + esc(a.uid) : " · 未绑定 UID"}${a.note ? " · " + esc(a.note) : ""}</small>
