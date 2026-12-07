@@ -4,6 +4,7 @@
 # 说明：0.4.0 删除前台模式后，pyautogui（真实鼠标）与 mss（整屏截图）
 # 都已经完全没有代码引用了，属于死依赖 —— 留着只会让打包体积变大，
 # 还会连累 pyscreeze / pymsgbox / mouseinfo 这些杀软误报常客一起被打进去。
+# 2026-12-07 实测：opencv-python-headless 5.1.0 + numpy 2.5.5 组合下全量回归通过
 opencv-python-headless>=4.9
 numpy>=1.26
 pynput>=1.7

@@ -44,12 +44,15 @@
     0.7.4 = 把「运行期间别操作游戏」写进软件：兑换页顶部黄色警示条、设置页说明
             补一条；任务启动时若游戏就在前台，日志主动提醒；进入兑换界面失败的
             终止日志直接指出「多半是你在游戏里动了鼠标」
+    0.7.5 = 启动脚本加依赖自检：WorkBuddy 升级内置 Python 会清空 site-packages，
+            而 pythonw 无控制台 → 双击毫无反应。现在 bat 先试 import，
+            缺依赖就自动 pip install，装完再启动（2026-12-07 实际故障）
 等流程稳定、模板齐全、你自己用顺了，再提到 1.0 正式版。
 """
 from __future__ import annotations
 
 # 纯数字版本，给 exe 的 VERSIONINFO 用（不能带 "v"）
-VERSION = "0.7.4"
+VERSION = "0.7.5"
 # 带前缀的显示版本，给界面用
 VERSION_DISPLAY = f"v{VERSION}"
 # 软件全名
