@@ -740,6 +740,12 @@ class APIHandler(SimpleHTTPRequestHandler):
                             removed = codebook.purge_account(target)
                         except Exception:
                             removed = 0
+                        # 删的要是当前账号，码库得跟着切到新的当前账号，
+                        # 否则界面还挂在一个已经不存在的账号上
+                        try:
+                            codebook.switch_account(_acc.current)
+                        except Exception:
+                            pass
                     snap = _acc.snapshot()
                     snap.pop("ok", None)
                     self._json({"ok": ok, "message": msg, "removed_records": removed, **snap})

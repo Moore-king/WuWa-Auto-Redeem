@@ -88,10 +88,11 @@ class CodeBook:
         if acc == self.account:
             return
         with self._lock:
-            try:
-                self._save_codes()
-            except Exception:
-                pass
+            if self.account:      # 只有当前账号还有效时才回写（避免重建已删的文件）
+                try:
+                    self._save_codes()
+                except Exception:
+                    pass
             self.account = acc
             if self._fixed_path is None:
                 self.codes_path = codes_path_for(acc)
@@ -398,8 +399,10 @@ class CodeBook:
             if removed:
                 self._save_used()
             if acc and acc == self.account:
+                # 当前账号被删：内存里的码库直接丢弃，且**不要写回**那个文件
+                # （否则刚删掉的文件会被重新创建出来）
                 self.codes = []
-                self._save_codes()
+                self.account = ""
             try:
                 p = codes_path_for(acc)
                 if acc and p.exists():
