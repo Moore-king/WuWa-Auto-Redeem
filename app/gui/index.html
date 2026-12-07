@@ -4,28 +4,40 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>鸣潮自动兑换工具</title>
-  <link rel="stylesheet" href="app.css?v=20261207a">
+  <link rel="icon" type="image/svg+xml" href="assets/logo.svg">
+  <link rel="stylesheet" href="app.css?v=20261207c">
 </head>
 <body>
   <div class="app">
     <!-- 侧边栏 -->
     <aside class="sidebar">
       <div class="brand">
-        <div class="brand-logo">潮</div>
+        <div class="brand-logo"><img src="assets/logo.svg" alt="logo" width="36" height="36"></div>
         <div class="brand-text">
           <h1>鸣潮自动兑换</h1>
           <span>WuWa Auto Redeem</span>
         </div>
       </div>
       <nav class="nav">
-        <button class="nav-item active" data-page="redeem"><span class="ico">◆</span>自动兑换</button>
-        <button class="nav-item" data-page="codes"><span class="ico">▤</span>已用兑换码</button>
-        <button class="nav-item" data-page="templates"><span class="ico">◎</span>模板引导</button>
-        <button class="nav-item" data-page="settings"><span class="ico">⚙</span>设置</button>
+        <button class="nav-item active" data-page="redeem">
+          <span class="ico"><svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.4-5.7"/><path d="M20 4v4.2h-4.2"/></svg></span>自动兑换
+        </button>
+        <button class="nav-item" data-page="codes">
+          <span class="ico"><svg viewBox="0 0 24 24"><path d="M8.5 6h11M8.5 12h11M8.5 18h11"/><circle cx="4.5" cy="6" r="1.2"/><circle cx="4.5" cy="12" r="1.2"/><circle cx="4.5" cy="18" r="1.2"/></svg></span>已用兑换码
+        </button>
+        <button class="nav-item" data-page="templates">
+          <span class="ico"><svg viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="7.5" height="7.5" rx="1.6"/><rect x="13" y="3.5" width="7.5" height="7.5" rx="1.6"/><rect x="3.5" y="13" width="7.5" height="7.5" rx="1.6"/><rect x="13" y="13" width="7.5" height="7.5" rx="1.6"/></svg></span>模板引导
+        </button>
+        <button class="nav-item" data-page="settings">
+          <span class="ico"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2"/><path d="M12 3.2v2.4M12 18.4v2.4M3.2 12h2.4M18.4 12h2.4M5.9 5.9l1.7 1.7M16.4 16.4l1.7 1.7M18.1 5.9l-1.7 1.7M7.6 16.4l-1.7 1.7"/></svg></span>设置
+        </button>
       </nav>
       <div class="sidebar-foot">
         <span class="dot"></span><span id="svcStatus">服务运行中</span>
-        <span class="ver" id="verLabel">v0.7.5</span>
+        <button id="btnTheme" class="theme-btn" title="切换深色 / 浅色主题">
+          <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4.2"/><path d="M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2M5.4 5.4l1.6 1.6M17 17l1.6 1.6M18.6 5.4L17 7M7 17l-1.6 1.6"/></svg>
+        </button>
+        <span class="ver" id="verLabel">v0.8.0</span>
       </div>
     </aside>
 
@@ -74,7 +86,16 @@
           <div class="input-group">
             <textarea id="codeInput" rows="4" placeholder="每行一个兑换码，例如：&#10;WUTHERINGGIFT&#10;ABC123XYZ&#10;DEF456UVW"></textarea>
           </div>
-          <p class="format-hint">格式：每行一个，也可用空格、逗号或分号分隔；程序会自动去除空格和重复码，已用、过期的码自动跳过。<br>兑换时程序会把整串码写进<b>系统剪贴板</b>，再点游戏输入框右端的<b>粘贴小图标</b>，一次填入 —— 不会一个字母一个数字地敲。任务结束会把你原来的剪贴板内容还回去。</p>
+          <p class="format-hint">每行一个兑换码（空格、逗号、分号也能分隔）；已用、过期的码会自动跳过。</p>
+          <details class="help-details">
+            <summary>兑换码是怎么填进游戏输入框的？</summary>
+            <div class="help-body">
+              程序把整串码写进<b>系统剪贴板</b>，再点游戏输入框右端的<b>粘贴小图标</b>，由游戏自己粘进去 ——
+              一次到位，不会一个字母一个数字地敲，也不会多出多余字符。程序<b>不会</b>点输入框本身，
+              <b>不会</b>退回逐字符输入；万一粘贴没生效，会跳过这个码并在日志里说明。
+              任务结束会把原来的剪贴板内容还回去。
+            </div>
+          </details>
           <details class="advanced-expiry">
             <summary>有效期设置（选填，一般不用填）</summary>
             <div class="expiry-row">
@@ -122,19 +143,26 @@
             <b class="lg-pending">待兑换</b>＝本批还没出结果的码数。
           </p>
           <p class="limit-hint" id="dailyHint">
-            每天最多提交 <b id="limitNum">15</b> 次兑换（<b>成功和失败都算一次</b>，
-            无效码、已使用的码同样占名额）。
-            每个码之间自动间隔 <b id="intervalNum">5</b> 秒。计数跨程序重启保留，
-            <b>每天服务器时间 04:00 自动清零</b>（游戏服务器的一天从 04:00 开始）。
+            每天最多提交 <b id="limitNum">15</b> 次兑换（成功和失败都算一次），
+            每个码间隔 <b id="intervalNum">5</b> 秒；每天服务器时间 <b>04:00</b> 自动清零，
             下次清零：<b id="dailyReset">—</b>
           </p>
-          <p class="limit-note">
-            <b>关于这个次数：</b>游戏弹窗的原话是「今日尝试次数过于频繁，请于服务器时间次日 04:00 后再尝试」，
-            但官方并未公开确切的每日上限数字，<b>15 是作者根据实测取的经验值</b>
-            （曾有一天 15 个码连续兑换成功）。若你实测到的上限不同，可在「设置」里改
-            「每日兑换上限(个)」，填 0 表示不限。程序识别到限流提示时会自动暂停，
-            剩余兑换码保留在待兑换库里，不会丢失。
-          </p>
+          <details class="help-details">
+            <summary>额度、间隔、清零规则是怎么定的？</summary>
+            <div class="help-body">
+              <p>
+                游戏弹窗的原话是「今日尝试次数过于频繁，请于服务器时间次日 04:00 后再尝试」，
+                但官方并未公开确切的每日上限，<b>15 是作者按实测取的经验值</b>
+                （曾有一天 15 个码连续兑换成功）。若你实测到的上限不同，可在「设置」里改
+                「每日兑换上限(个)」，<b>填 0 表示不限</b>。
+              </p>
+              <p style="margin-top:6px">
+                <b>成功、失败、无效、已使用的码都占一个名额</b> —— 游戏限的是「尝试次数」。
+                程序识别到限流提示会自动暂停，剩余码保留在待兑换库，不会丢。
+                计数跨重启保留，按<b>服务器日</b>（04:00 为界）统计。
+              </p>
+            </div>
+          </details>
         </div>
 
         <!-- 待兑换库：程序手头真正待兑换的码（撞墙时也保留在这里） -->
@@ -367,7 +395,7 @@
             </div>
             <div class="about-txt">
               <strong>关于</strong>
-              <small id="aboutCopyright">© 版权所有 2026, Moore-king. 当前版本 v0.7.5</small>
+              <small id="aboutCopyright">© 版权所有 2026, Moore-king. 当前版本 v0.8.0</small>
             </div>
             <button class="btn btn-mini about-btn" id="btnCheckUpdate">检查更新</button>
           </div>
@@ -386,6 +414,6 @@
   </div>
 
   <div id="toast" class="toast"></div>
-  <script src="app.js?v=20261207a"></script>
+  <script src="app.js?v=20261207c"></script>
 </body>
 </html>

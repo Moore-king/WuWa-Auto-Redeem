@@ -2,6 +2,37 @@
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => Array.from(document.querySelectorAll(s));
 
+/* ---------- 主题（深色 / 浅色） ----------
+   存 localStorage：界面的 .browser-profile 是固定目录，所以重启也记得。
+   图标用内联 SVG（不用 emoji，避免字体差异导致大小不一）。 */
+const THEME_KEY = "wuwa_theme";
+const ICON_SUN = '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4.2"/><path d="M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2M5.4 5.4l1.6 1.6M17 17l1.6 1.6M18.6 5.4L17 7M7 17l-1.6 1.6"/></svg>';
+const ICON_MOON = '<svg viewBox="0 0 24 24"><path d="M20 14.5A8.2 8.2 0 0 1 9.5 4a8.2 8.2 0 1 0 10.5 10.5z"/></svg>';
+
+function currentTheme() {
+  return document.documentElement.dataset.theme === "light" ? "light" : "dark";
+}
+function applyTheme(theme) {
+  document.documentElement.dataset.theme = theme;
+  try { localStorage.setItem(THEME_KEY, theme); } catch (e) { /* 隐私模式忽略 */ }
+  const btn = $("#btnTheme");
+  if (btn) {
+    // 按钮显示「点它会发生什么」：深色时显示太阳（切浅色），浅色时显示月亮
+    btn.innerHTML = theme === "dark" ? ICON_SUN : ICON_MOON;
+    btn.title = theme === "dark" ? "切换到浅色主题" : "切换到深色主题";
+  }
+}
+(function initTheme() {
+  let saved = "dark";
+  try { saved = localStorage.getItem(THEME_KEY) || "dark"; } catch (e) { /* ignore */ }
+  // 支持 ?theme=light 直接指定（方便演示截图 / 分享）
+  try {
+    const q = new URLSearchParams(location.search).get("theme");
+    if (q === "light" || q === "dark") saved = q;
+  } catch (e) { /* ignore */ }
+  applyTheme(saved === "light" ? "light" : "dark");
+})();
+
 let lastLogId = 0;
 let pollTimer = null;
 // 待兑换库的刷新签名（统计值变了才去拉码库）
@@ -31,6 +62,7 @@ const esc = (s) => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;
 
 /* ---------- 导航（支持 #hash 记忆当前页，刷新不跳回） ---------- */
 const PAGES = ["redeem", "codes", "templates", "settings"];
+let firstPaint = true;   // 首屏不做淡入动画（打开即见内容，也避免截图发淡）
 function gotoPage(name, pushHash = true) {
   if (!PAGES.includes(name)) name = "redeem";
   $$(".nav-item").forEach(b => b.classList.remove("active"));
@@ -38,11 +70,15 @@ function gotoPage(name, pushHash = true) {
   const btn = $(`.nav-item[data-page="${name}"]`);
   if (btn) btn.classList.add("active");
   const page = $("#page-" + name);
-  if (page) page.classList.add("active");
+  if (page) {
+    page.classList.add("active");
+    if (firstPaint) page.classList.add("no-anim");
+  }
   if (name === "codes") loadCodes();
   if (name === "templates") loadTemplates();
   if (name === "settings") loadSettings();
   if (pushHash && location.hash !== "#" + name) location.hash = name;
+  firstPaint = false;
 }
 $$(".nav-item").forEach(btn => {
   btn.addEventListener("click", () => gotoPage(btn.dataset.page));
@@ -64,6 +100,11 @@ $("#btnClearLog").addEventListener("click", async () => {
   resetStatsUI();
   $("#logBox").innerHTML = "";
   toast("界面已清空；logs 文件夹里的日志和截图没有动");
+});
+
+/* ---------- 主题切换按钮 ---------- */
+$("#btnTheme")?.addEventListener("click", () => {
+  applyTheme(currentTheme() === "dark" ? "light" : "dark");
 });
 
 /* ---------- 打开日志目录 ---------- */

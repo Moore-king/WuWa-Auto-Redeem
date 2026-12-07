@@ -47,12 +47,16 @@
     0.7.5 = 启动脚本加依赖自检：WorkBuddy 升级内置 Python 会清空 site-packages，
             而 pythonw 无控制台 → 双击毫无反应。现在 bat 先试 import，
             缺依赖就自动 pip install，装完再启动（2026-12-07 实际故障）
+    0.8 = 界面重制（参考 Fluent 的低对比思路）：
+          新增深/浅双主题 + 左下角切换（记住选择）；侧边栏换线性图标 + 新 logo；
+          标题大而细、卡片去亮边框改底色分层；说明文字收进折叠面板；
+          首屏不再淡入（打开即见内容）
 等流程稳定、模板齐全、你自己用顺了，再提到 1.0 正式版。
 """
 from __future__ import annotations
 
 # 纯数字版本，给 exe 的 VERSIONINFO 用（不能带 "v"）
-VERSION = "0.7.5"
+VERSION = "0.8.0"
 # 带前缀的显示版本，给界面用
 VERSION_DISPLAY = f"v{VERSION}"
 # 软件全名
