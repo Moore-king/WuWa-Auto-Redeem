@@ -298,3 +298,15 @@ python -m PyInstaller build_exe.spec --noconfirm --clean   # 打包（或双击 
    - 长说明收进 `details.help-details`，不要一屏铺 5 段文字。
    - 首屏不加淡入动画（`firstPaint` / `.no-anim`）。
    - logo 源文件在 `assets/logo/`，界面用 `app/gui/assets/logo.svg`。
+23. **浅色主题必须逐元素检查"三处颜色"**（v0.8.2 反复踩）：
+   - **数字/大字号**：`.stat-num`、`.stat-num` 的语义色（成功绿/失败红/跳过黄/待兑换蓝）
+   - **小标签**：`.stat-label.ok/.err/.warn/.pending`（与数字分开定义，只改数字会漏）
+   - **小徽章**：`.fg-key`（悬浮窗面板的鼠标按键标签，是青色渐变实底）
+   排查手段：`PIL` 取色统计（`np.all(abs(im-rgb)<tol)`）确认目标色是否真的出现，
+   不要靠肉眼判断截图——缩略图会把 #0f7a58 看成浅绿。
+24. **HTML 里 id 不能重复**（v0.8.2 踩到）：banner 和关于行都用了
+   `id="btnCheckUpdate"`，`$("#btnCheckUpdate")` 只会绑到第一个，另一个看起来"点了没反应"。
+   改版面时要 `grep -c 'id="xxx"'` 数一遍。
+25. **banner 构图**：人物用**完整立绘**（不要为了塞进高度裁头顶），
+   贴右侧 + 左边缘 200px 羽化 + 整图再叠一层左暗右亮渐变（先羽化后压暗才无缝）；
+   文字和按钮一律放左侧，按钮放在描述下方（放右上角会压到人物脸）。
