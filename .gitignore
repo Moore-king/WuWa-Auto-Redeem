@@ -8,3 +8,5 @@ data/floatlog_state.json
 .webview-data/
 .browser-profile/
 assets/templates/_preview.png
+data/accounts.json
+data/accounts.json.bak-*
