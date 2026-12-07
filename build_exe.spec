@@ -153,6 +153,7 @@ exe = EXE(
     codesign_identity=None,
     entitlements_file=None,
     version=version_file,
+    icon=str(ROOT / 'assets' / 'logo' / 'app.ico'),
     uac_admin=True,         # ← 关键：双击自动请求管理员权限
 )
 

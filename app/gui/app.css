@@ -831,3 +831,138 @@ html[data-theme="light"] .about-card .about-note{opacity:.75}
 
 /* 首屏页面不做淡入（用户打开就该看到内容；自动化截图也不会截到半透明帧） */
 .page.active.no-anim{animation:none}
+
+/* ============================================================
+   浅色主题专项修复（2026-12-07 根据实际截图逐块修）
+   问题：若干组件用固定深色/彩色字面量，切浅色后变成脏块或看不清。
+   原则：浅色下一律「白/浅底 + 深字 + 细边框」，彩色只留语义提示。
+   ============================================================ */
+/* 模板卡片：原来是深蓝渐变，浅色下像脏斑 */
+html[data-theme="light"] .tpl-item{
+  background:var(--card);border-color:var(--line);box-shadow:none;
+}
+html[data-theme="light"] .tpl-item:hover{
+  border-color:rgba(15,23,42,.16);transform:none;box-shadow:0 4px 14px rgba(15,23,42,.06);
+}
+html[data-theme="light"] .tpl-status{background:rgba(15,23,42,.05);color:var(--muted)}
+html[data-theme="light"] .tpl-status.ok{background:rgba(15,156,143,.10);color:#0f7a58}
+html[data-theme="light"] .tpl-status.miss{background:rgba(224,166,60,.14);color:#8f5c07}
+
+/* 悬浮窗说明面板 */
+html[data-theme="light"] .float-guide{
+  background:var(--card);border-color:var(--line);box-shadow:none;
+}
+html[data-theme="light"] .fg-head h3{color:var(--txt)}
+html[data-theme="light"] .fg-state{background:rgba(15,23,42,.05);color:var(--muted)}
+html[data-theme="light"] .fg-state.on{background:rgba(15,156,143,.10);color:#0f7a58;box-shadow:none}
+html[data-theme="light"] .fg-sec{color:#0f7a85;border-left-color:rgba(15,156,143,.35)}
+html[data-theme="light"] .fg-row{background:var(--card2);border-color:var(--line)}
+html[data-theme="light"] .fg-val{color:var(--txt)}
+html[data-theme="light"] .fg-val em{color:#0f7a58}
+html[data-theme="light"] .fg-key{color:var(--muted)}
+html[data-theme="light"] .fg-tips{background:rgba(224,166,60,.09);border-color:rgba(192,138,26,.24);color:#6b4c10}
+html[data-theme="light"] .fg-tips strong{color:#8f5c07}
+
+/* 迷你按钮：浅色下一律白底细边，只有激活态用浅青 */
+html[data-theme="light"] .btn-mini{
+  background:var(--card);border-color:var(--line);color:var(--muted);
+}
+html[data-theme="light"] .btn-mini:hover{
+  background:var(--hover);color:var(--txt);border-color:rgba(15,23,42,.18);
+}
+html[data-theme="light"] .btn-mini.on{
+  background:rgba(15,156,143,.10);color:#0f7a58;border-color:rgba(15,156,143,.32);
+}
+
+/* 其它固定浅色字 / 深色块 */
+html[data-theme="light"] .about-link{color:#0f7a85}
+html[data-theme="light"] .about-dot{color:#c3ccd8}
+html[data-theme="light"] .log-line{color:#22303f}
+html[data-theme="light"] .log-line .log-time{color:#7a8798}
+html[data-theme="light"] .snap-wrap{background:var(--card2);border-color:var(--line)}
+html[data-theme="light"] .snap-hint{color:var(--muted)}
+html[data-theme="light"] .snap-meta{color:var(--muted)}
+
+/* ============================================================
+   品牌区（hero banner）：守岸人立绘 + 深色渐变，两套主题共用
+   ============================================================ */
+.hero{
+  position:relative;overflow:hidden;border-radius:var(--radius);
+  min-height:210px;margin-bottom:18px;
+  background:var(--card) url("assets/banner.png") right center/cover no-repeat;
+  border:1px solid var(--line);
+  display:flex;align-items:center;isolation:isolate;
+}
+.hero::before{
+  content:"";position:absolute;inset:0;z-index:0;
+  background:linear-gradient(90deg,rgba(9,13,22,.94) 0%,rgba(9,13,22,.86) 34%,
+             rgba(9,13,22,.45) 58%,rgba(9,13,22,0) 78%);
+}
+.hero-copy{position:relative;z-index:1;padding:26px 28px;max-width:56%}
+.hero-badge{
+  display:inline-block;font-size:11px;letter-spacing:.4px;
+  color:rgba(255,255,255,.72);background:rgba(255,255,255,.09);
+  border:1px solid rgba(255,255,255,.14);border-radius:20px;padding:3px 10px;
+  margin-bottom:10px;backdrop-filter:blur(2px);
+}
+.hero-copy h2{
+  font-size:26px;font-weight:300;color:#fff;letter-spacing:.5px;margin-bottom:6px;
+}
+.hero-copy p{font-size:12.5px;line-height:1.75;color:rgba(255,255,255,.72)}
+.hero-art{position:absolute;inset:0;z-index:0}
+/* 浅色主题：banner 仍是深色品牌卡，只把边框压淡 */
+html[data-theme="light"] .hero{border-color:rgba(15,23,42,.10)}
+html[data-theme="light"] .hero::before{
+  background:linear-gradient(90deg,rgba(9,13,22,.95) 0%,rgba(9,13,22,.88) 36%,
+             rgba(9,13,22,.42) 60%,rgba(9,13,22,0) 80%);
+}
+@container page (max-width:620px){
+  .hero{min-height:170px}
+  .hero-copy{max-width:76%;padding:20px}
+  .hero-copy h2{font-size:22px}
+}
+
+/* ============================================================
+   品牌区（hero banner）：守岸人立绘 + 深色渐变，两套主题共用
+   ============================================================ */
+.hero{
+  position:relative;overflow:hidden;border-radius:var(--radius);
+  min-height:210px;margin-bottom:18px;
+  background:var(--card) url("assets/banner.png") right center/cover no-repeat;
+  border:1px solid var(--line);
+  display:flex;align-items:center;isolation:isolate;
+}
+.hero::before{
+  content:"";position:absolute;inset:0;z-index:0;
+  background:linear-gradient(90deg,rgba(9,13,22,.94) 0%,rgba(9,13,22,.86) 34%,
+             rgba(9,13,22,.45) 58%,rgba(9,13,22,0) 78%);
+}
+.hero-copy{position:relative;z-index:1;padding:26px 28px;max-width:56%}
+.hero-badge{
+  display:inline-block;font-size:11px;letter-spacing:.4px;
+  color:rgba(255,255,255,.72);background:rgba(255,255,255,.09);
+  border:1px solid rgba(255,255,255,.14);border-radius:20px;padding:3px 10px;
+  margin-bottom:10px;backdrop-filter:blur(2px);
+}
+.hero-copy h2{
+  font-size:26px;font-weight:300;color:#fff;letter-spacing:.5px;margin-bottom:6px;
+}
+.hero-copy p{font-size:12.5px;line-height:1.75;color:rgba(255,255,255,.72)}
+.hero-art{position:absolute;inset:0;z-index:0}
+/* 浅色主题：banner 仍是深色品牌卡，只把边框压淡 */
+html[data-theme="light"] .hero{border-color:rgba(15,23,42,.10)}
+html[data-theme="light"] .hero::before{
+  background:linear-gradient(90deg,rgba(9,13,22,.95) 0%,rgba(9,13,22,.88) 36%,
+             rgba(9,13,22,.42) 60%,rgba(9,13,22,0) 80%);
+}
+@container page (max-width:620px){
+  .hero{min-height:170px}
+  .hero-copy{max-width:76%;padding:20px}
+  .hero-copy h2{font-size:22px}
+}
+
+/* 切换主题的瞬间禁用过渡（否则深色变量到浅色变量之间会闪一帧白字白底） */
+html.theme-switching *{transition:none !important;animation:none !important}
+
+/* 切换主题的瞬间禁用过渡（否则深色变量到浅色变量之间会闪一帧白字白底） */
+html.theme-switching *{transition:none !important;animation:none !important}

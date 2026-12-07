@@ -637,6 +637,17 @@ class APIHandler(SimpleHTTPRequestHandler):
                     self._json({"ok": True, "message": f"已切换到：{win.title}"})
                 else:
                     self._json({"ok": False, "message": "切换前台未确认成功（可手动点一下游戏窗口）"})
+            elif path == "/api/window/theme":
+                # 让系统标题栏跟随页面主题（Edge --app 的标题栏由 Windows 画，
+                # 默认跟系统走；软件切浅色而系统是深色时，顶上会挂一条黑条）
+                theme = str(body.get("theme", "dark"))
+                try:
+                    from . import winctrl
+                    w = winctrl.find_window(APP_NAME)
+                    ok = winctrl.set_dark_title_bar(w.hwnd, theme != "light") if w else False
+                except Exception:
+                    ok = False
+                self._json({"ok": ok})
             elif path == "/api/logs/open":
                 # 「运行日志」卡片右上角「日志目录」按钮：直接打开 logs 文件夹
                 ok, msg = open_logs_dir()

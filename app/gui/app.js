@@ -13,13 +13,26 @@ function currentTheme() {
   return document.documentElement.dataset.theme === "light" ? "light" : "dark";
 }
 function applyTheme(theme) {
-  document.documentElement.dataset.theme = theme;
+  const root = document.documentElement;
+  // 先禁掉过渡，避免"深色变量 -> 浅色变量"过渡期间出现白字白底
+  root.classList.add("theme-switching");
+  root.dataset.theme = theme;
   try { localStorage.setItem(THEME_KEY, theme); } catch (e) { /* 隐私模式忽略 */ }
   const btn = $("#btnTheme");
   if (btn) {
     // 按钮显示「点它会发生什么」：深色时显示太阳（切浅色），浅色时显示月亮
     btn.innerHTML = theme === "dark" ? ICON_SUN : ICON_MOON;
     btn.title = theme === "dark" ? "切换到浅色主题" : "切换到深色主题";
+  }
+  requestAnimationFrame(() => requestAnimationFrame(
+    () => root.classList.remove("theme-switching")));
+  // 让 Windows 标题栏也跟着变（只在通过本地服务打开时有效）
+  if (location.protocol === "http:" || location.protocol === "https:") {
+    fetch("/api/window/theme", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ theme }),
+    }).catch(() => { /* 失败无所谓，不影响界面 */ });
   }
 }
 (function initTheme() {

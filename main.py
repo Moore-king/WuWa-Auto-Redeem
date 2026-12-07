@@ -376,6 +376,13 @@ def _open_window(url: str, wait_for_hwnd: bool = True):
                 if h:
                     _app_hwnd = h
                     _window_ever_opened = True
+                    # 标题栏跟着界面主题走（默认深色；用户在界面里切主题时
+                    # 前端会再调 /api/window/theme 覆盖）
+                    try:
+                        from app import winctrl as _wc
+                        _wc.set_dark_title_bar(h, True)
+                    except Exception:
+                        pass
                     break
 
 
@@ -404,10 +411,20 @@ def _make_tray_icon(url: str):
     try:
         import pystray
         from PIL import Image, ImageDraw
-        img = Image.new("RGBA", (64, 64), (0, 0, 0, 0))
-        d = ImageDraw.Draw(img)
-        d.ellipse((4, 4, 60, 60), fill=(79, 209, 197, 255))
-        d.text((22, 18), "潮", fill=(6, 32, 42, 255))
+        # 托盘图标用界面同一张守岸人头像（打包后它随 app/gui 一起进 _internal）
+        img = None
+        try:
+            from app.paths import res_root
+            p = res_root() / "app" / "gui" / "assets" / "avatar-256.png"
+            if p.is_file():
+                img = Image.open(p).convert("RGBA").resize((64, 64), Image.LANCZOS)
+        except Exception:
+            img = None
+        if img is None:                       # 兜底：程序化画一个"潮"字圆标
+            img = Image.new("RGBA", (64, 64), (0, 0, 0, 0))
+            d = ImageDraw.Draw(img)
+            d.ellipse((4, 4, 60, 60), fill=(79, 209, 197, 255))
+            d.text((22, 18), "潮", fill=(6, 32, 42, 255))
 
         def show(icon, item):
             _open_window(url)

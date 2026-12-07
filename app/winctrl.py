@@ -625,3 +625,41 @@ def set_foreground(hwnd: int) -> bool:
         return user32.GetForegroundWindow() == hwnd
     except Exception:
         return False
+
+
+def set_dark_title_bar(hwnd: int, dark: bool) -> bool:
+    """把窗口的**系统标题栏**刷成深色或浅色（Win10 1809+）。
+
+    为什么需要：界面是 Edge 的 `--app` 窗口，标题栏由 Windows 绘制、跟随
+    **系统**主题。用户系统是深色而软件切了浅色主题时，顶上就挂着一条黑条，
+    非常割裂。`DWMWA_USE_IMMERSIVE_DARK_MODE` 能让标题栏跟随页面主题。
+
+    hwnd 可以是**别的进程**的窗口（DWM 属性是全局可设的），不需要 attach。
+    属性号 19/20 在不同 Windows 版本上不同：20 用于 1809+，19 是更早的预览值，
+    两个都设一遍，失败无副作用。
+    """
+    if not HAS_WIN32:
+        return False
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        hwnd = int(hwnd)
+        if not hwnd:
+            return False
+        dwm = ctypes.WinDLL("dwmapi")
+        value = ctypes.c_int(1 if dark else 0)
+        ok = False
+        for attr in (20, 19):
+            hr = dwm.DwmSetWindowAttribute(
+                wintypes.HWND(hwnd), ctypes.c_uint(attr),
+                ctypes.byref(value), ctypes.sizeof(value))
+            ok = ok or (hr == 0)
+        # Win11 还支持把标题栏/边框颜色设成具体颜色，深色下顺手设成页面背景色
+        if dark:
+            color = ctypes.c_uint(0x0017100D)   # COLORREF 0x00BBGGRR: #0D1017
+            dwm.DwmSetWindowAttribute(wintypes.HWND(hwnd), ctypes.c_uint(34),
+                                      ctypes.byref(color), ctypes.sizeof(color))
+        return ok
+    except Exception:
+        return False
