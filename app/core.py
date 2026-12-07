@@ -255,6 +255,19 @@ class Input:
 
 
 # ---------------------------------------------------------------- 流程编排
+def _multi_account() -> bool:
+    """是否有多于一个账号 —— 决定「出结果后要不要把码从码库移出」。
+
+    单账号：移出（库干净，和以前行为一致）。
+    多账号：不移出 —— 前瞻码每个账号能各兑一次，移了别的号就没得兑了。
+    """
+    try:
+        from .accounts import accounts
+        return len(accounts.list) > 1
+    except Exception:
+        return False
+
+
 def _current_account_id() -> str:
     """当前账号 id —— 只用来给「已用记录」打标签，不影响兑换流程。
 
@@ -735,7 +748,7 @@ class Redeemer:
         """
         if self._stop.is_set():
             return "stopped"
-        if codebook.is_used(code):
+        if codebook.is_used(code, _current_account_id()):
             self.log(f"跳过已使用: {code}", LogLevel.INFO)
             return "skipped"
 
@@ -867,7 +880,8 @@ class Redeemer:
                 if not self._dialog_open():
                     self.log(f"兑换弹窗已关闭，判定提交成功: {code}", LogLevel.OK)
                     self._save_result_shot(f"result_{code}")
-                    codebook.record(code, "success", account=_current_account_id())
+                    codebook.record(code, "success", account=_current_account_id(),
+                                    keep_for_others=_multi_account())
                     return "success"
                 time.sleep(0.3)
             self.log(f"提交后 {timeout:g} 秒内没有结果提示: {code}", LogLevel.WARN)
@@ -893,7 +907,8 @@ class Redeemer:
                     self.log(f"{label}: {code}", lvl)
                     self._save_result_shot(f"result_{code}")
                     # 记录结果类型：界面按它给已用记录着色（成功/已使用/过期/无效…）
-                    codebook.record(code, kind, account=_current_account_id())
+                    codebook.record(code, kind, account=_current_account_id(),
+                                    keep_for_others=_multi_account())
                     if outcome == "success":
                         # 成功弹窗是独立弹窗，点它的「确认」关掉
                         self._close_success_dialog()
@@ -1072,7 +1087,8 @@ class Redeemer:
                     "再点一次「立即兑换」即可。", LogLevel.ERROR)
                 return self.stats
 
-            pending = codebook.pending(server=server, skip_used=True)
+            pending = codebook.pending(server=server, skip_used=True,
+                                       account=_current_account_id())
             # 每日上限：游戏限的是「今日尝试次数」（弹窗原话「今日尝试次数过于频繁，
             # 请于服务器时间次日04:00后再尝试」），所以**每提交一次兑换就占一个名额**，
             # 成功/失败/无效都算。15 这个数字是经验值，可在设置里改。

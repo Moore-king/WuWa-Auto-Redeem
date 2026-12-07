@@ -102,7 +102,8 @@ class AppState:
         """待兑换库里还剩多少个码（优先按码库实算，存的值只作兜底）。"""
         try:
             n = len(codebook.pending(
-                server=str(config.get("redeem.server", "cn")), skip_used=True))
+                server=str(config.get("redeem.server", "cn")), skip_used=True,
+                account=_acc_id()))
             return n if n > 0 else max(0, int(fallback or 0))
         except Exception:
             return max(0, int(fallback or 0))
@@ -330,7 +331,8 @@ class AppState:
         if self.session["pending"] == 0:
             # 兼容直接调 /api/start 的情况：按当前待兑换数初始化
             n = len(codebook.pending(
-                server=str(config.get("redeem.server", "cn")), skip_used=True))
+                server=str(config.get("redeem.server", "cn")), skip_used=True,
+                account=_acc_id()))
             self.begin_batch(n)
         self._float_show()
         self._worker = threading.Thread(target=self._run, daemon=True)
@@ -444,6 +446,15 @@ def check_update() -> Dict[str, Any]:
         "message": (f"发现新版本 v{tag}（当前 v{current}）" if has
                     else f"已是最新版本 v{current}"),
     }
+
+
+def _acc_id() -> str:
+    """当前账号 id（只用于「已用/待兑换」的按账号过滤，失败返回空串）。"""
+    try:
+        from .accounts import accounts
+        return str(accounts.current_account().get("id") or "")
+    except Exception:
+        return ""
 
 
 class APIHandler(SimpleHTTPRequestHandler):
@@ -571,9 +582,9 @@ class APIHandler(SimpleHTTPRequestHandler):
                 # 带结果的已用记录（界面按结果着色用）
                 "used_records": codebook.used_records(),
                 # 待兑换库：还没兑换成功、也没过期的码（不限服务器）
-                "pending": codebook.pending_all(),
+                "pending": codebook.pending_all(account=_acc_id()),
                 # 码库合并视图：每个码带 status，供「待兑换库」卡片渲染
-                "library": codebook.library_view(),
+                "library": codebook.library_view(account=_acc_id()),
             })
             return
         if path == "/api/screenshot":
@@ -745,7 +756,7 @@ class APIHandler(SimpleHTTPRequestHandler):
                     return
                 n = codebook.merge(codes, server, expires_at)
                 # 库里真正「还没出结果」的码（不含已过期的）
-                pending_now = [c for c in codebook.library_view()
+                pending_now = [c for c in codebook.library_view(account=_acc_id())
                                if c.get("status", "pending") == "pending"]
                 if not pending_now:
                     if n == 0:

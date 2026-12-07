@@ -243,25 +243,35 @@ class CodeBook:
             return [dict(c) for c in self.codes]
 
     # ---------- 已用记录 ----------
-    def is_used(self, code: str) -> bool:
-        """这个码是否已经被「跳过」（下次兑换不用再试它）。
+    def is_used(self, code: str, account: str | None = None) -> bool:
+        """这个码在**指定账号**下是否已经出过结果（下次不用再试）。
+
+        账号是核心（2026-12-08 修正）：前瞻兑换码**每个账号都能各兑一次**，
+        所以判断必须按账号隔离 —— A 号兑过的码，B 号仍然要试。
+        `account=None` 表示"任意账号"，只用于统计展示，不要用它做跳过判断。
 
         只有 skippable 的记录才算（成功 / 已使用 / 同类奖励）。
-        无效码、过期码不算 —— 它们本来就不该拦住码库，只是记录下来给你看。
+        无效码、过期码不算 —— 它们不拦住码库，只是记录下来给你看。
         """
         code = self.clean_code(code).lower()
         with self._lock:
-            return any(u["code"].lower() == code and u.get("skippable", True)
-                       for u in self.used)
+            return any(
+                u["code"].lower() == code
+                and u.get("skippable", True)
+                and (account is None or (u.get("account") or "") == (account or ""))
+                for u in self.used)
 
-    def _find_used(self, code: str) -> int:
+    def _find_used(self, code: str, account: str | None = None) -> int:
+        """按 (码, 账号) 定位记录 —— 同一个码在不同账号下各有一条。"""
         lower = code.lower()
         for i, u in enumerate(self.used):
             if u["code"].lower() == lower:
-                return i
+                if account is None or (u.get("account") or "") == (account or ""):
+                    return i
         return -1
 
-    def record(self, code: str, result: str = "success", account: str = "") -> None:
+    def record(self, code: str, result: str = "success", account: str = "",
+               keep_for_others: bool = False) -> None:
         """记录一次兑换结果。
 
         result 取值见 RESULT_LABELS。同一码重复记录会**更新**结果和时间，
@@ -286,7 +296,7 @@ class CodeBook:
                 "skippable": result in SKIPPABLE_RESULTS,
                 "account": str(account or ""),
             }
-            idx = self._find_used(code)
+            idx = self._find_used(code, account)
             if idx >= 0:
                 # 已有记录：保留「是否跳过」的语义（一旦可跳过就一直可跳过）
                 rec["skippable"] = self.used[idx].get("skippable", True) or rec["skippable"]
@@ -294,8 +304,10 @@ class CodeBook:
             else:
                 self.used.append(rec)
             self._save_used()
-            # 出结果了 → 从待兑换库移出（已经不需要再兑一次）
-            self._drop_from_codes(code)
+            # 单账号：出结果就从码库移出（保持库干净）。
+            # 多账号：**不能移出** —— 别的账号还要兑这个码（前瞻码各账号一次）。
+            if not keep_for_others:
+                self._drop_from_codes(code)
 
     def _drop_from_codes(self, code: str) -> bool:
         """把码从 codes.json（待兑换库）里删除。返回是否真的删掉了。"""
@@ -339,11 +351,16 @@ class CodeBook:
         except Exception:
             return False
 
-    def pending(self, server: str = "cn", skip_used: bool = True) -> List[Dict[str, Any]]:
-        """返回待兑换列表：匹配服务器、未过期、未使用。"""
+    def pending(self, server: str = "cn", skip_used: bool = True,
+                account: str | None = None) -> List[Dict[str, Any]]:
+        """返回待兑换列表：匹配服务器、未过期、**当前账号**未出结果。
+
+        account 为空串时只看「没有账号标签」的旧记录；None 表示不按账号过滤。
+        """
         with self._lock:
             used_lower = {u["code"].lower() for u in self.used
-                          if u.get("skippable", True)}
+                          if u.get("skippable", True)
+                          and (account is None or (u.get("account") or "") == (account or ""))}
             out = []
             for c in self.codes:
                 if server and c["server"] not in (server, "all", ""):
@@ -355,16 +372,17 @@ class CodeBook:
                 out.append(dict(c))
             return out
 
-    def pending_all(self) -> List[Dict[str, Any]]:
+    def pending_all(self, account: str | None = None) -> List[Dict[str, Any]]:
         """全部待兑换码（不限服务器）—— 界面「待兑换库」卡片用这个。"""
         with self._lock:
             used_lower = {u["code"].lower() for u in self.used
-                          if u.get("skippable", True)}
+                          if u.get("skippable", True)
+                          and (account is None or (u.get("account") or "") == (account or ""))}
             return [dict(c) for c in self.codes
                     if not self._expired(c.get("expires_at"))
                     and c["code"].lower() not in used_lower]
 
-    def library_view(self) -> List[Dict[str, Any]]:
+    def library_view(self, account: str | None = None) -> List[Dict[str, Any]]:
         """待兑换库的视图 —— 界面「待兑换库」卡片直接渲染这个。
 
         ⚠️ 语义（2026-11-19 修正）：
@@ -378,6 +396,9 @@ class CodeBook:
         with self._lock:
             used_map: Dict[str, Dict[str, Any]] = {}
             for u in self.used:
+                # 只收集**这个账号**的记录：别的账号兑过不影响我这边的待兑换
+                if account is not None and (u.get("account") or "") != (account or ""):
+                    continue
                 used_map.setdefault(u["code"].lower(), u)
             out = []
             for c in self.codes:
