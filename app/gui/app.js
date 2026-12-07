@@ -563,8 +563,15 @@ function renderUsed() {
   // 账号联动：只显示「当前账号」的记录；老记录（没账号标记）归到默认账号
   if (accountsState && accountsState.current) {
     const cur = accountsState.current;
-    const firstId = (accountsState.list || [])[0]?.id || "";
-    items = items.filter(i => (i.account || firstId) === cur);
+    const list = accountsState.list || [];
+    const firstId = list[0]?.id || "";
+    const known = new Set(list.map(a => a.id));
+    // 记录的账号 id 可能已经不存在（账号被删掉 / 数据重置过）——
+    // 这种「孤记录」归到第一个账号，绝不能因为 id 失配就从列表里消失。
+    items = items.filter(i => {
+      const owner = known.has(i.account) && i.account ? i.account : firstId;
+      return owner === cur;
+    });
   }
   if (kw) items = items.filter(i => i.code.toLowerCase().includes(kw));
   const mini = $("#usedStatMini");
