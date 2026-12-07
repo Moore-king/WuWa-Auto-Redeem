@@ -69,12 +69,14 @@
             改成账号名首字 + 白色 + 字号放大；账号卡改白底青边，避免和导航选中态撞色
     0.8.6 = 修「账号被删/重置后，已用记录凭空消失」：记录的 account 已不存在时
             归到第一个账号，不再因为 id 失配被过滤掉
+    0.8.7 = 仓库地址改为项目名 WuWa-Auto-Redeem（原 wwautocode 指向错）；
+            「关于」里删掉和「项目主页」重复的 GitHub 源码链接
 等流程稳定、模板齐全、你自己用顺了，再提到 1.0 正式版。
 """
 from __future__ import annotations
 
 # 纯数字版本，给 exe 的 VERSIONINFO 用（不能带 "v"）
-VERSION = "0.8.6"
+VERSION = "0.8.7"
 # 带前缀的显示版本，给界面用
 VERSION_DISPLAY = f"v{VERSION}"
 # 软件全名
@@ -88,5 +90,5 @@ COPYRIGHT_YEAR = "2026"
 CONTACT_QQ = "2132661428"
 # GitHub 主页（还没注册账号，先占位；以后注册了把用户名换掉即可）
 GITHUB_USER = "Moore-king"
-GITHUB_REPO = "wwautocode"
+GITHUB_REPO = "WuWa-Auto-Redeem"
 GITHUB_URL = f"https://github.com/{GITHUB_USER}/{GITHUB_REPO}"
