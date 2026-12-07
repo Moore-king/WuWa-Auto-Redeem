@@ -107,6 +107,8 @@ class CodeBook:
             "result": result,
             "at": item.get("at"),
             "skippable": bool(item.get("skippable", result in SKIPPABLE_RESULTS)),
+            # 这条记录属于哪个账号（老记录没有 → 空串，界面归到「默认账号」）
+            "account": str(item.get("account") or ""),
         }
 
     @staticmethod
@@ -259,7 +261,7 @@ class CodeBook:
                 return i
         return -1
 
-    def record(self, code: str, result: str = "success") -> None:
+    def record(self, code: str, result: str = "success", account: str = "") -> None:
         """记录一次兑换结果。
 
         result 取值见 RESULT_LABELS。同一码重复记录会**更新**结果和时间，
@@ -282,6 +284,7 @@ class CodeBook:
                 "result": result,
                 "at": datetime.now().isoformat(timespec="seconds"),
                 "skippable": result in SKIPPABLE_RESULTS,
+                "account": str(account or ""),
             }
             idx = self._find_used(code)
             if idx >= 0:

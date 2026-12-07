@@ -560,6 +560,10 @@ class APIHandler(SimpleHTTPRequestHandler):
             # 版本 / 作者 / 联系方式：界面「关于」区块用
             self._json(state.version_info())
             return
+        if path == "/api/accounts":
+            from .accounts import accounts as _acc
+            self._json(_acc.snapshot())
+            return
         if path == "/api/codes":
             self._json({
                 "codes": codebook.all(),
@@ -686,6 +690,36 @@ class APIHandler(SimpleHTTPRequestHandler):
             elif path == "/api/config":
                 config.update_many(body)
                 self._json({"ok": True, "config": config.all()})
+            elif path == "/api/accounts":
+                # 账号增删切换。account 只是"已用记录的标签"，程序不切游戏登录态。
+                from .accounts import accounts as _acc
+                act = str(body.get("action") or "")
+                snap = _acc.snapshot()
+                snap.pop("ok", None)
+                if act == "add":
+                    acc = _acc.add(body.get("name", ""), body.get("server", "国服"),
+                                   body.get("uid", ""), body.get("note", ""))
+                    snap = _acc.snapshot()
+                    snap.pop("ok", None)
+                    self._json({"ok": True, "account": acc, **snap})
+                elif act == "switch":
+                    ok = _acc.switch(str(body.get("id") or ""))
+                    snap = _acc.snapshot()
+                    snap.pop("ok", None)
+                    self._json({"ok": ok, **snap})
+                elif act == "update":
+                    ok = _acc.update(str(body.get("id") or ""), name=body.get("name"),
+                                     server=body.get("server"), uid=body.get("uid"),
+                                     note=body.get("note"))
+                    self._json({"ok": ok})
+                elif act == "delete":
+                    ok, msg = _acc.remove(str(body.get("id") or ""))
+                    snap = _acc.snapshot()
+                    snap.pop("ok", None)
+                    self._json({"ok": ok, "message": msg, **snap})
+                else:
+                    self._json({"ok": False, "message": "未知操作"})
+                return
             elif path == "/api/codes/add":
                 n = codebook.add_many(
                     body.get("codes", []),

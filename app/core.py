@@ -255,6 +255,19 @@ class Input:
 
 
 # ---------------------------------------------------------------- 流程编排
+def _current_account_id() -> str:
+    """当前账号 id —— 只用来给「已用记录」打标签，不影响兑换流程。
+
+    兑换时游戏里只有一个登录态，程序不切账号；所以这里取不到就返回空串，
+    已用记录归到「默认账号」，绝不因为账号模块出问题而中断兑换。
+    """
+    try:
+        from .accounts import accounts
+        return str(accounts.current_account().get("id") or "")
+    except Exception:
+        return ""
+
+
 class Redeemer:
     """兑换流程状态机（按鸣潮真实界面流程）。
 
@@ -854,7 +867,7 @@ class Redeemer:
                 if not self._dialog_open():
                     self.log(f"兑换弹窗已关闭，判定提交成功: {code}", LogLevel.OK)
                     self._save_result_shot(f"result_{code}")
-                    codebook.record(code, "success")
+                    codebook.record(code, "success", account=_current_account_id())
                     return "success"
                 time.sleep(0.3)
             self.log(f"提交后 {timeout:g} 秒内没有结果提示: {code}", LogLevel.WARN)
@@ -880,7 +893,7 @@ class Redeemer:
                     self.log(f"{label}: {code}", lvl)
                     self._save_result_shot(f"result_{code}")
                     # 记录结果类型：界面按它给已用记录着色（成功/已使用/过期/无效…）
-                    codebook.record(code, kind)
+                    codebook.record(code, kind, account=_current_account_id())
                     if outcome == "success":
                         # 成功弹窗是独立弹窗，点它的「确认」关掉
                         self._close_success_dialog()

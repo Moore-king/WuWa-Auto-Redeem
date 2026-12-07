@@ -107,7 +107,7 @@ EXIT_EVENT = threading.Event()
 # 由 --app 启动的浏览器进程，退出时一并结束
 _browser_procs: list = []
 # 窗口标题关键字（= index.html 的 <title>）
-WINDOW_TITLE = "鸣潮自动兑换工具"
+WINDOW_TITLE = "WuWa Auto Redeem · 鸣潮自动兑换"
 # 固定浏览器用户目录：保证所有 --app 窗口归属同一实例，避免多开
 PROFILE_DIR = ROOT / ".browser-profile"
 # 窗口操作锁：防止并发调用导致重复开窗

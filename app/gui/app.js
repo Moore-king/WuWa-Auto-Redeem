@@ -74,7 +74,7 @@ function toast(msg) {
 const esc = (s) => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 
 /* ---------- 导航（支持 #hash 记忆当前页，刷新不跳回） ---------- */
-const PAGES = ["redeem", "codes", "templates", "settings"];
+const PAGES = ["redeem", "codes", "templates", "accounts", "settings"];
 let firstPaint = true;   // 首屏不做淡入动画（打开即见内容，也避免截图发淡）
 function gotoPage(name, pushHash = true) {
   if (!PAGES.includes(name)) name = "redeem";
@@ -89,6 +89,7 @@ function gotoPage(name, pushHash = true) {
   }
   if (name === "codes") loadCodes();
   if (name === "templates") loadTemplates();
+  if (name === "accounts") loadAccounts();
   if (name === "settings") loadSettings();
   if (pushHash && location.hash !== "#" + name) location.hash = name;
   firstPaint = false;
@@ -97,6 +98,113 @@ $$(".nav-item").forEach(btn => {
   btn.addEventListener("click", () => gotoPage(btn.dataset.page));
 });
 window.addEventListener("hashchange", () => gotoPage(location.hash.slice(1), false));
+
+/* ---------- 账号管理 ----------
+   账号只是「已用记录的标签」，程序不切游戏登录态。
+   侧边栏顶部那张卡显示当前账号，点它进账号页。 */
+let accountsState = null;
+
+function renderAccountCard() {
+  if (!accountsState) return;
+  const cur = (accountsState.list || []).find(a => a.id === accountsState.current) || {};
+  const name = $("#acName"), meta = $("#acMeta");
+  if (name) name.textContent = cur.name || "默认账号";
+  if (meta) {
+    const bits = [cur.server || "国服"];
+    bits.push(cur.uid ? `UID ${cur.uid}` : "未绑定 UID");
+    meta.textContent = bits.join(" · ");
+  }
+}
+
+function renderAccountList() {
+  const box = $("#accountList");
+  if (!box || !accountsState) return;
+  const list = accountsState.list || [];
+  const cur = accountsState.current;
+  box.innerHTML = list.map(a => `
+    <div class="acc-item${a.id === cur ? " on" : ""}" data-id="${esc(a.id)}">
+      <div class="acc-mark">${esc((a.name || "默").slice(0, 1))}</div>
+      <div class="acc-info">
+        <strong>${esc(a.name)}${a.id === cur ? '<span class="acc-cur">当前</span>' : ""}</strong>
+        <small>${esc(a.server || "国服")}${a.uid ? " · UID " + esc(a.uid) : " · 未绑定 UID"}${a.note ? " · " + esc(a.note) : ""}</small>
+      </div>
+      <div class="acc-ops">
+        ${a.id === cur ? "" : `<button class="btn btn-mini" data-act="switch" data-id="${esc(a.id)}">切换</button>`}
+        ${list.length > 1 ? `<button class="btn btn-mini" data-act="del" data-id="${esc(a.id)}">删除</button>` : ""}
+      </div>
+    </div>`).join("");
+}
+
+async function loadAccounts() {
+  try {
+    accountsState = await api("/api/accounts");
+    renderAccountList();
+    renderAccountCard();
+  } catch (e) { /* 服务没起来就算了 */ }
+}
+
+$("#btnAccountCard")?.addEventListener("click", () => gotoPage("accounts"));
+
+$("#btnAddAccount")?.addEventListener("click", () => {
+  const f = $("#accountForm");
+  if (!f) return;
+  f.hidden = !f.hidden;
+  if (!f.hidden) $("#accNameInput")?.focus();
+});
+
+$("#accountForm")?.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const name = $("#accNameInput")?.value.trim();
+  if (!name) { toast("给账号起个名字"); return; }
+  const r = await post("/api/accounts", {
+    action: "add",
+    name,
+    server: $("#accServerInput")?.value || "国服",
+    uid: $("#accUidInput")?.value.trim() || "",
+  });
+  if (r && r.ok) {
+    accountsState = r;
+    renderAccountList();
+    renderAccountCard();
+    $("#accountForm").hidden = true;
+    $("#accNameInput").value = "";
+    $("#accUidInput").value = "";
+    toast(`已添加账号「${name}」`);
+  } else {
+    toast(r?.message || "添加失败");
+  }
+});
+
+$("#accountList")?.addEventListener("click", async (e) => {
+  const btn = e.target.closest("button[data-act]");
+  if (!btn) return;
+  const id = btn.dataset.id;
+  const act = btn.dataset.act;
+  if (act === "switch") {
+    const r = await post("/api/accounts", { action: "switch", id });
+    if (r && r.ok) {
+      accountsState = r;
+      renderAccountList();
+      renderAccountCard();
+      toast("已切换账号，已用兑换码已按新账号过滤");
+      if ($("#page-codes")?.classList.contains("active")) {
+        try { await loadCodes(); renderUsed(); } catch (err) { /* 忽略 */ }
+      }
+    } else {
+      toast(r?.message || "切换失败");
+    }
+  } else if (act === "del") {
+    const r = await post("/api/accounts", { action: "delete", id });
+    if (r && r.ok) {
+      accountsState = r;
+      renderAccountList();
+      renderAccountCard();
+      toast("账号已删除（它的兑换记录仍保留在已用列表里）");
+    } else {
+      toast(r?.message || "删除失败");
+    }
+  }
+});
 
 /* ---------- 兑换页 ---------- */
 $("#btnStop").addEventListener("click", async () => {
@@ -415,8 +523,14 @@ function renderUsed() {
   const kw = ($("#usedSearch")?.value || "").trim().toLowerCase();
   // 优先用带结果的记录（能着色）；旧数据没有结果时退回纯码列表
   let items = usedRecords.length
-    ? usedRecords.map(r => ({ code: r.code, result: r.result }))
-    : usedCodes.map(c => ({ code: c, result: "success" }));
+    ? usedRecords.map(r => ({ code: r.code, result: r.result, account: r.account || "" }))
+    : usedCodes.map(c => ({ code: c, result: "success", account: "" }));
+  // 账号联动：只显示「当前账号」的记录；老记录（没账号标记）归到默认账号
+  if (accountsState && accountsState.current) {
+    const cur = accountsState.current;
+    const firstId = (accountsState.list || [])[0]?.id || "";
+    items = items.filter(i => (i.account || firstId) === cur);
+  }
   if (kw) items = items.filter(i => i.code.toLowerCase().includes(kw));
   const mini = $("#usedStatMini");
   if (mini) {
@@ -426,7 +540,9 @@ function renderUsed() {
   $("#usedList").innerHTML = items.length
     ? items.map(i => {
         const m = RESULT_MARKS[i.result] || RESULT_MARKS.success;
-        return `<span class="used-tag ${m.cls}" title="${esc(m.label)}">${esc(i.code)}<span class="ut-mark">${esc(m.label)}</span></span>`;
+        const accName = (accountsState?.list || []).find(a => a.id === i.account)?.name;
+        const acc = accName ? `<span class="ut-acc">${esc(accName)}</span>` : "";
+        return `<span class="used-tag ${m.cls}" title="${esc(m.label)}${accName ? " · " + esc(accName) : ""}">${esc(i.code)}<span class="ut-mark">${esc(m.label)}</span>${acc}</span>`;
       }).join("")
     : `<span class="muted">${kw ? "没有匹配的兑换码" : "暂无已使用兑换码"}</span>`;
 }

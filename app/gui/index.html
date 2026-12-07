@@ -3,21 +3,22 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>鸣潮自动兑换工具</title>
+  <title>WuWa Auto Redeem · 鸣潮自动兑换</title>
   <link rel="icon" type="image/png" href="assets/avatar-256.png">
-  <link rel="stylesheet" href="app.css?v=20261207e">
+  <link rel="stylesheet" href="app.css?v=20261207f">
 </head>
 <body>
   <div class="app">
     <!-- 侧边栏 -->
     <aside class="sidebar">
-      <div class="brand">
-        <div class="brand-mark">潮</div>
-        <div class="brand-text">
-          <h1>鸣潮自动兑换</h1>
-          <span>WuWa Auto Redeem</span>
-        </div>
-      </div>
+      <button class="account-card" id="btnAccountCard" title="账号管理：切换 / 添加账号">
+        <span class="ac-mark">潮</span>
+        <span class="ac-text">
+          <strong id="acName">默认账号</strong>
+          <small id="acMeta">国服 · 未绑定 UID</small>
+        </span>
+        <svg class="ac-arrow" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg>
+      </button>
       <nav class="nav">
         <button class="nav-item active" data-page="redeem">
           <span class="ico"><svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.4-5.7"/><path d="M20 4v4.2h-4.2"/></svg></span>自动兑换
@@ -28,6 +29,9 @@
         <button class="nav-item" data-page="templates">
           <span class="ico"><svg viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="7.5" height="7.5" rx="1.6"/><rect x="13" y="3.5" width="7.5" height="7.5" rx="1.6"/><rect x="3.5" y="13" width="7.5" height="7.5" rx="1.6"/><rect x="13" y="13" width="7.5" height="7.5" rx="1.6"/></svg></span>模板引导
         </button>
+        <button class="nav-item" data-page="accounts">
+          <span class="ico"><svg viewBox="0 0 24 24"><circle cx="12" cy="8.5" r="3.6"/><path d="M4.8 19.5c0-3.6 3.2-5.6 7.2-5.6s7.2 2 7.2 5.6"/></svg></span>账号管理
+        </button>
         <button class="nav-item" data-page="settings">
           <span class="ico"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2"/><path d="M12 3.2v2.4M12 18.4v2.4M3.2 12h2.4M18.4 12h2.4M5.9 5.9l1.7 1.7M16.4 16.4l1.7 1.7M18.1 5.9l-1.7 1.7M7.6 16.4l-1.7 1.7"/></svg></span>设置
         </button>
@@ -37,7 +41,7 @@
         <button id="btnTheme" class="theme-btn" title="切换深色 / 浅色主题">
           <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4.2"/><path d="M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2M5.4 5.4l1.6 1.6M17 17l1.6 1.6M18.6 5.4L17 7M7 17l-1.6 1.6"/></svg>
         </button>
-        <span class="ver" id="verLabel">v0.8.2</span>
+        <span class="ver" id="verLabel">v0.8.3</span>
       </div>
     </aside>
 
@@ -324,6 +328,36 @@
         </div>
       </section>
 
+      <!-- 账号管理页 -->
+      <section class="page" id="page-accounts">
+        <header class="page-head">
+          <div>
+            <h2>账号管理</h2>
+            <p>每个账号各有一份兑换记录；切换账号后，「已用兑换码」只显示这个账号的记录</p>
+          </div>
+          <button class="btn btn-primary" id="btnAddAccount">+ 添加账号</button>
+        </header>
+
+        <form class="account-form" id="accountForm" hidden>
+          <label>账号名称<input id="accNameInput" maxlength="24" placeholder="例如：主号 / 小号" required></label>
+          <label>服务器<select id="accServerInput"><option>国服</option><option>B服</option><option>国际服</option></select></label>
+          <label>UID（选填）<input id="accUidInput" maxlength="24" placeholder="游戏内 9 位 UID"></label>
+          <button class="btn btn-primary btn-mini" type="submit">保存</button>
+        </form>
+
+        <div class="account-list" id="accountList"></div>
+
+        <div class="notice notice-guide account-note">
+          <span class="notice-ico">ⓘ</span>
+          <div>
+            <strong>为什么要分账号</strong><br>
+            前瞻兑换码每个账号都能各兑一次；社区/活动兑换码一个账号只能兑一次。
+            分账号后，同一个码在不同账号下不会互相"顶掉"，
+            「已用兑换码」也能按账号分别核对，不会把 A 账号兑过的码当成 B 账号也兑过。
+          </div>
+        </div>
+      </section>
+
       <!-- 设置页 -->
       <section class="page" id="page-settings">
         <header class="page-head">
@@ -371,7 +405,7 @@
           <div class="ah-body">
             <div class="ah-head">
               <h2>鸣潮自动兑换</h2>
-              <span class="ah-ver" id="ahVer">v0.8.2</span>
+              <span class="ah-ver" id="ahVer">v0.8.3</span>
             </div>
             <p class="ah-sub">鸣潮 · 兑换码自动化助手 · 本地真后台</p>
             <p class="ah-meta" id="ahMeta">Windows · Python · 单机运行</p>
@@ -412,7 +446,7 @@
             </div>
             <div class="about-txt">
               <strong>关于</strong>
-              <small id="aboutCopyright">© 版权所有 2026, Moore-king. 当前版本 v0.8.2</small>
+              <small id="aboutCopyright">© 版权所有 2026, Moore-king. 当前版本 v0.8.3</small>
             </div>
           </div>
 
@@ -430,6 +464,6 @@
   </div>
 
   <div id="toast" class="toast"></div>
-  <script src="app.js?v=20261207e"></script>
+  <script src="app.js?v=20261207f"></script>
 </body>
 </html>
