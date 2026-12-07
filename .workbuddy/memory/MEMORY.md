@@ -277,3 +277,15 @@ python -m PyInstaller build_exe.spec --noconfirm --clean   # 打包（或双击 
 ## 参考资料
 - WWA 源码：`D:\wwa-cu129-xxx-full\src\util\keymouse_util.py`、`screenshot_util.py`
 - 实测结论存档：`docs/实测结论.md`
+21. **WorkBuddy 升级会清空内置 Python 的 site-packages**（2026-12-05 实际踩到）：
+   - 现象：双击 `启动工具.bat` **毫无反应**；`logs/app.log` 末尾是
+     `ModuleNotFoundError: No module named 'yaml'`（0.6.0 的异常钩子留下的证据）。
+   - 排查顺序：先看 app.log 末尾 → 再 `python -c "import cv2,yaml,win32gui"`。
+   - 修复：`python -m pip install -r requirements.txt`（约 1~2 分钟）。
+   - 已内置防线：`启动工具.bat` 启动前 try import，缺了自动装。**别删这段**。
+   - 根本解法：**用 dist 里的 exe**（自带 Python 运行环境），与 WorkBuddy 完全解耦。
+   - ⚠️ **bat 里的提示必须是纯 ASCII**：实测 cmd.exe 在 `chcp 65001` 下解析
+     含中文/全角标点的行会误当命令（`'大约' is not recognized`）；
+     加 UTF-8 BOM 更糟（首行 `@echo off` 被 BOM 污染）。中文说明一律放 README。
+   - 2026-12-07 重装后版本：opencv-python-headless 5.1.0 / numpy 2.5.5 /
+     pywin32 312 / pillow 13.0.0，**全量回归全绿**（CV5 兼容）。
