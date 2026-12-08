@@ -35,10 +35,11 @@ RESULT_LABELS = {
     "expired": "已过期",
     "invalid": "无效兑换码",
 }
-# 会被「下次兑换自动跳过」的结果。
+# 会被「下次兑换自动跳过」的结果 —— 五个结果全部算，
+# 即成功 / 已使用 / 同类奖励 / 已过期 / 无效码都会被跳过。
 #
-# 为什么过期/无效也跳过：每日只有 15 次尝试额度，明知无效的码再去试一次
-# 就是白白浪费一个名额（用户已经因为撞墙吃过亏）。模板匹配实测 0.99+，
+# 为什么过期/无效也跳过：游戏每天的兑换尝试次数有限，明知无效的码再去试
+# 一次就是白白浪费名额（用户已经因为撞墙吃过亏）。模板匹配实测 0.99+，
 # 识别可靠；万一漏判，界面上的「待兑换库」里能一眼看到，删掉重加即可。
 SKIPPABLE_RESULTS = ("success", "used", "typeused", "expired", "invalid")
 
@@ -67,6 +68,7 @@ class CodeBook:
         self.codes_path = codes_path or codes_path_for(self.account)
         self._load()
         self._migrate_legacy()
+        self._tag_legacy_used()
 
     def _migrate_legacy(self) -> None:
         """老版本的单个 codes.json → 归到当前账号（只在目标文件为空时迁移一次）。"""
@@ -82,6 +84,31 @@ class CodeBook:
         except Exception:
             pass
 
+    def _tag_legacy_used(self) -> None:
+        """给「没有账号标签」的旧已用记录补一个归属（只做一次）。
+
+        旧版 used_codes.json 的记录没有 account 字段。多账号版本上线后，
+        空标签记录既不属于 A 也不属于 B：按账号过滤时会被当成孤儿，
+        启动时清理历史码库时也认不出来。它们产生于「只有一个账号」的年代，
+        所以统一归到账号列表里的第一个账号（= 初始默认账号）。
+        """
+        if self._fixed_path is not None:
+            return   # 测试用的固定路径实例不碰真实归属
+        try:
+            from .accounts import accounts as _acc
+            first = str((_acc.snapshot().get("list") or [{}])[0].get("id") or "")
+        except Exception:
+            first = ""
+        owner = first or self.account
+        with self._lock:
+            changed = False
+            for u in self.used:
+                if not (u.get("account") or ""):
+                    u["account"] = owner
+                    changed = True
+            if changed:
+                self._save_used()
+
     def switch_account(self, account: str) -> None:
         """切换账号：先存当前，再按新账号重新加载码库（已用记录是共享文件，按字段过滤）。"""
         acc = (account or "default").strip() or "default"
@@ -96,13 +123,9 @@ class CodeBook:
             self.account = acc
             if self._fixed_path is None:
                 self.codes_path = codes_path_for(acc)
+            # 只加载一次：_load() 会同时读码库和已用记录，
+            # 以前这里手动读一遍码库又调 _load() 再读一遍，纯浪费。
             self.codes = []
-            if self.codes_path.exists():
-                try:
-                    raw = json.loads(self.codes_path.read_text(encoding="utf-8"))
-                    self.codes = [self._normalize(x) for x in raw]
-                except Exception:
-                    self.codes = []
             self._load()
 
     # ---------- 持久化 ----------
@@ -260,22 +283,27 @@ class CodeBook:
             self._save_codes()
             return len(self.codes) != before
 
-    def purge_processed(self) -> int:
-        """把**已经出过结果**的码从待兑换库里清掉，返回清理了几条。
+    def purge_processed(self, account: str | None = None) -> int:
+        """把**本账号已经出过结果**的码从待兑换库里清掉，返回清理了几条。
 
         为什么需要：早期版本 `record()` 只写已用记录、不删码库，
-        所以 codes.json 里堆着一大堆早就兑换成功的码 ——
+        所以码库里堆着一大堆早就兑换成功的码 ——
         界面上「待兑换库」列出来全是已处理的码（计数还是 0，很迷惑）。
-
         2026-11-19 起 `record()` 会自动移出码，这个方法只用来
         **清理历史遗留数据**（启动时调一次）。
 
-        注意：只清 skippable 的记录（成功/已使用/同类奖励/过期/无效），
-        这些码本来就不该再兑了。
+        ⚠️ 必须按账号过滤（2026-12-08 修）：已用记录是**所有账号共用**一个
+        used_codes.json，而待兑换库是**每个账号一份**。早期实现拿全量已用
+        记录去清当前账号的码库，会导致「A 号兑过的公共码，B 号刚粘贴进
+        待兑换库，一重启就被静默删掉」—— 正好破坏账号隔离。
         """
+        acc = self.account if account is None else (account or "")
+        if not acc:
+            return 0          # 当前账号刚被删除时不要动任何码库
         with self._lock:
             skip_lower = {u["code"].lower() for u in self.used
-                          if u.get("skippable", True)}
+                          if u.get("skippable", True)
+                          and (u.get("account") or "") == acc}
             if not skip_lower:
                 return 0
             before = len(self.codes)
@@ -303,8 +331,9 @@ class CodeBook:
         所以判断必须按账号隔离 —— A 号兑过的码，B 号仍然要试。
         `account=None` 表示"任意账号"，只用于统计展示，不要用它做跳过判断。
 
-        只有 skippable 的记录才算（成功 / 已使用 / 同类奖励）。
-        无效码、过期码不算 —— 它们不拦住码库，只是记录下来给你看。
+        只有 skippable 的记录才算。SKIPPABLE_RESULTS 里五种结果全部算
+        （成功 / 已使用 / 同类奖励 / 已过期 / 无效码）—— 这些码都已经
+        出过结论，没必要再占一次每日尝试名额。
         """
         code = self.clean_code(code).lower()
         with self._lock:
@@ -341,14 +370,17 @@ class CodeBook:
         if result not in RESULT_LABELS:
             result = "success"
         with self._lock:
+            # 没显式给账号就归到当前账号 —— 绝不能写出「没有归属」的孤儿记录，
+            # 否则按账号过滤时它会凭空消失，purge_processed 也认不出来。
+            owner = str(account or self.account or "")
             rec = {
                 "code": code,
                 "result": result,
                 "at": datetime.now().isoformat(timespec="seconds"),
                 "skippable": result in SKIPPABLE_RESULTS,
-                "account": str(account or ""),
+                "account": owner,
             }
-            idx = self._find_used(code, account)
+            idx = self._find_used(code, owner)
             if idx >= 0:
                 # 已有记录：保留「是否跳过」的语义（一旦可跳过就一直可跳过）
                 rec["skippable"] = self.used[idx].get("skippable", True) or rec["skippable"]
@@ -369,14 +401,15 @@ class CodeBook:
             return True
         return False
 
-    def mark_used(self, code: str, result: str = "success") -> None:
-        """标记为「已用」（会跳过下次兑换）。result 默认成功。"""
-        self.record(code, result)
+    def used_all(self, account: str | None = None) -> List[str]:
+        """全部已用/已尝试过的码（只给码，兼容旧接口）。
 
-    def used_all(self) -> List[str]:
-        """全部已用/已尝试过的码（只给码，兼容旧接口）。"""
+        account 给了就只返回这个账号的（界面按账号展示用）。
+        """
         with self._lock:
-            return [u["code"] for u in self.used]
+            return [u["code"] for u in self.used
+                    if account is None
+                    or (u.get("account") or "") == (account or "")]
 
     def used_records(self) -> List[Dict[str, Any]]:
         """带结果的已用记录（界面按结果着色用）。"""
@@ -410,9 +443,19 @@ class CodeBook:
                 pass
         return removed
 
-    def clear_used(self) -> None:
+    def clear_used(self, account: str | None = None) -> None:
+        """清空已用记录。
+
+        account 给了就只清这个账号的 —— 「已用兑换码」页是按账号过滤的，
+        清全部会把别的账号的记录一起删掉。None 才是清全部（兼容旧调用）。
+        """
         with self._lock:
-            self.used = []
+            if account is None:
+                self.used = []
+            else:
+                acc = account or ""
+                self.used = [u for u in self.used
+                             if (u.get("account") or "") != acc]
             self._save_used()
 
     # ---------- 过滤 ----------
@@ -490,7 +533,8 @@ class CodeBook:
                     status = "pending"
                 item = dict(c)
                 item["status"] = status
-                item["status_label"] = RESULT_LABELS.get(status, "待兑换")
+                # RESULT_LABELS 里没有 pending/expired，以前两者都显示「待兑换」
+                item["status_label"] = "已过期" if status == "expired" else "待兑换"
                 item["used_at"] = (rec or {}).get("at")
                 out.append(item)
             return out

@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""每日兑换尝试次数计数（游戏限制：每天最多尝试兑换 15 次）。
+"""每日兑换尝试次数计数（游戏限制的是「尝试次数」）。
 
 规则（**按游戏提示推断，作者并不完全确定游戏官方的精确口径**）：
   - 游戏弹窗原话是「今日**尝试**次数过于频繁，请于服务器时间次日04:00后再尝试」
@@ -17,13 +17,20 @@
   用户第二天打开软件看到的还是旧数字（这正是被报的那个 bug）。
   所以这里的「今天」= **服务器日**：本地时间 < 04:00 算作前一天。
 
-  - **15 这个数字是经验值**，不是官方文档写死的。作者曾见过某一天
-    15 个兑换码连续兑换成功，就按 15 取。可在设置里改
-    （设置 → 每日兑换上限(个)），填 0 表示不限。
+  - **尝试次数的上限由设置里的 `redeem.daily_limit` 决定**，默认 0 = 不限
+    （一直试到游戏弹「今日尝试次数过于频繁」为止，实测约 15 次）。
+    填 N 则当天累计到 N 次就主动停下，避免撞墙。游戏官方未公开确切数字。
+
+  - **计数按 (账号, 兑换码) 去重**：前瞻/社区码每个账号都能各兑一次，
+    A、B 两个号兑同一个码算**两次**尝试。只按码去重会少算一半，
+    程序误以为还有额度继续提交，结果撞墙。
 
 数据文件：data/daily_usage.json
-  { "2026-11-18": { "count": 7, "codes": ["ABC", "DEF"] } }
-  （key 是**服务器日**的日期字符串）
+  { "2026-11-18": { "count": 7,
+                     "codes": ["ABC", "DEF"],
+                     "keys": ["acc_A|abc", "acc_B|abc", "acc_A|def"] } }
+  （key 是**服务器日**的日期字符串；keys 是 (账号, 码) 去重键，
+    codes 保留纯码列表便于查看。老数据没有 keys，读取时自动补一套。）
 """
 from __future__ import annotations
 
@@ -78,13 +85,21 @@ class DailyLimiter:
                 try:
                     raw = json.loads(self.path.read_text(encoding="utf-8"))
                     if isinstance(raw, dict):
-                        self._data = {
-                            str(k): {
-                                "count": int((v or {}).get("count", 0) or 0),
-                                "codes": [str(c) for c in (v or {}).get("codes", [])],
+                        loaded: Dict[str, dict] = {}
+                        for k, v in raw.items():
+                            v = v or {}
+                            codes = [str(c) for c in (v.get("codes") or [])]
+                            keys = [str(x) for x in (v.get("keys") or [])]
+                            # 老数据只有 codes（纯码）：补一套「空账号」前缀的
+                            # 去重键，这样新调用不会和老记录误判成同一次尝试
+                            if not keys and codes:
+                                keys = [f"|{c.lower()}" for c in codes]
+                            loaded[str(k)] = {
+                                "count": int(v.get("count", 0) or 0),
+                                "codes": codes,
+                                "keys": keys,
                             }
-                            for k, v in raw.items()
-                        }
+                        self._data = loaded
                 except Exception:
                     self._data = {}
 
@@ -113,21 +128,32 @@ class DailyLimiter:
         with self._lock:
             return list(self._data.get(key, {}).get("codes", []))
 
-    def record_attempt(self, code: str, day: Optional[str] = None) -> int:
-        """记一次兑换尝试，返回当日累计数量。同一个码同一天不重复计数。
+    def record_attempt(self, code: str, day: Optional[str] = None,
+                       account: str = "") -> int:
+        """记一次兑换尝试，返回当日累计数量。
 
         为什么叫「尝试」而不是「成功」：游戏限的是尝试次数
         （弹窗原话「今日尝试次数过于频繁」），失败/无效的码同样占名额。
+
+        去重键是 **(账号, 码)**：前瞻/社区码每个账号各能兑一次，
+        A、B 两个号兑同一个码是两次独立尝试，各占一个名额。
+        早期只按码去重，两个号兑同一批公共码时会少算一半，
+        程序误判「还有额度」继续提交，结果撞墙。
         """
         key = day or self.today()
         code = (code or "").strip()
+        tag = f"{account or ''}|{code.lower()}" if code else ""
         with self._lock:
-            rec = self._data.setdefault(key, {"count": 0, "codes": []})
-            if code and code.lower() in {c.lower() for c in rec["codes"]}:
+            rec = self._data.setdefault(key, {"count": 0, "codes": [], "keys": []})
+            rec.setdefault("keys", [])
+            # 比较时统一转小写：账号 id 里可能有大小写（acc_A / acc_a），
+            # 只把码小写、键不转小写会导致同一个键永远匹配不上。
+            if tag and tag.lower() in {str(x).lower() for x in rec["keys"]}:
                 return int(rec["count"])
             rec["count"] = int(rec["count"]) + 1
             if code:
                 rec["codes"].append(code)
+                rec["keys"].append(tag)
             self._save()
             return int(rec["count"])
 

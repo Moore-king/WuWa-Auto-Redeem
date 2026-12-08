@@ -757,7 +757,7 @@ class Redeemer:
             return "error"
         # 服务器已经收到这次提交 → 计入今日尝试额度
         # （游戏限的是「尝试次数」，成功的码也占一个名额）
-        daily_limiter.record_attempt(code)
+        daily_limiter.record_attempt(code, account=_current_account_id())
         return self._judge_result(code)
 
     def _log_interference_hint(self) -> None:

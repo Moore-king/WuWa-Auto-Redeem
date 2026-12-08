@@ -17,7 +17,7 @@ from collections import deque
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, Deque, Dict
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, unquote, urlparse
 
 from .config import config
 from .codes import codebook
@@ -530,14 +530,25 @@ class APIHandler(SimpleHTTPRequestHandler):
         path = parsed.path
         # /static/* 映射到模板目录（用于预览截图/模板图）
         if path.startswith("/static/"):
-            fname = path[len("/static/"):]
-            # 先找可写目录（截图落盘处），再找只读的打包内置模板目录
+            fname = unquote(path[len("/static/"):])
+            # 只允许本目录下的 .png 文件。这里映射的是模板图/截图预览，
+            # 不接受子路径或 ..，否则本地服务能被读走项目里的任意文件
+            # （config.yaml、data/*.json 等）。虽然只监听 127.0.0.1，
+            # 但同机任何网页都能发请求，仍要拦住。
+            safe = (bool(fname) and fname.endswith(".png")
+                    and "/" not in fname and "\\" not in fname
+                    and ".." not in fname and Path(fname).name == fname)
             fpath = None
-            for base in (CAPTURE_DIR, TEMPLATE_DIR):
-                cand = base / fname
-                if cand.exists() and cand.is_file():
-                    fpath = cand
-                    break
+            if safe:
+                for base in (CAPTURE_DIR, TEMPLATE_DIR):
+                    try:
+                        cand = (base / fname).resolve()
+                        cand.relative_to(base.resolve())
+                    except (ValueError, OSError):
+                        continue
+                    if cand.is_file():
+                        fpath = cand
+                        break
             if fpath is not None:
                 self.send_response(200)
                 self.send_header("Content-Type", "image/png")
@@ -578,7 +589,7 @@ class APIHandler(SimpleHTTPRequestHandler):
         if path == "/api/codes":
             self._json({
                 "codes": codebook.all(),
-                "used": codebook.used_all(),
+                "used": codebook.used_all(_acc_id()),
                 # 带结果的已用记录（界面按结果着色用）
                 "used_records": codebook.used_records(),
                 # 待兑换库：还没兑换成功、也没过期的码（不限服务器）
@@ -830,8 +841,10 @@ class APIHandler(SimpleHTTPRequestHandler):
                 codebook.clear()
                 self._json({"ok": True})
             elif path == "/api/codes/clear_used":
-                codebook.clear_used()
-                self._json({"ok": True, "used": codebook.used_all()})
+                # 只清当前账号：「已用兑换码」页是按账号过滤的，
+                # 清全部会让 A 号点一下把 B 号的记录也删掉。
+                codebook.clear_used(_acc_id())
+                self._json({"ok": True, "used": codebook.used_all(_acc_id())})
             elif path == "/api/blocked/dismiss":
                 # 用户手动忽略限流提示（万一模板误判还想继续试）。
                 # 只清提示，**不清每日额度计数** —— 服务器那边的限制还在。
@@ -865,10 +878,12 @@ class APIHandler(SimpleHTTPRequestHandler):
 
 def serve():
     CAPTURE_DIR.mkdir(parents=True, exist_ok=True)
-    # 清理历史遗留：早期版本把已兑换成功的码留在 codes.json 里，
+    # 清理历史遗留：早期版本把已兑换成功的码留在码库里，
     # 导致「待兑换库」列出一堆早就处理过的码。启动时清一次。
+    # 显式传当前账号 id —— purge_processed 必须按账号过滤，
+    # 否则会拿别的账号的已用记录把本账号刚粘贴的码删掉。
     try:
-        n = codebook.purge_processed()
+        n = codebook.purge_processed(_acc_id())
         if n:
             state.push_log(
                 f"已清理待兑换库中 {n} 个历史遗留的已处理兑换码", LogLevel.INFO)

@@ -1235,6 +1235,159 @@ def check_blocked_flow() -> None:
                 print("     " + line.strip())
 
 
+def check_account_isolation() -> None:
+    """多账号互不影响 + 「恢复默认」完整性。
+
+    这几项是 0.10.6 修的一批 bug，之前 158 项自检全绿却没挡住，因为
+    完全没测账号切换/清理/计数。这里全部用临时目录，不碰真实 data/。
+    """
+    section("账号隔离（多账号互不影响）")
+
+    from app import codes as CM
+    from app.codes import CodeBook
+
+    tmp = Path(tempfile.mkdtemp(prefix="wuwa_acc_"))
+    used = tmp / "used.json"
+    old_dir = CM.CODES_DIR
+    CM.CODES_DIR = tmp            # 让 codes_path_for() 落到临时目录
+
+    def write_used(records) -> None:
+        used.write_text(json.dumps(records, ensure_ascii=False), encoding="utf-8")
+
+    def write_codes(acc: str, codes_) -> Path:
+        p = tmp / f"codes.{acc}.json"
+        p.write_text(json.dumps(
+            [{"code": c, "server": "cn", "expires_at": None} for c in codes_],
+            ensure_ascii=False), encoding="utf-8")
+        return p
+
+    try:
+        A, B = "acc_A", "acc_B"
+
+        # 1) A 号兑过 X；B 号的待兑换库里有 X —— 启动清理不能删 B 的
+        write_used([{"code": "X", "result": "success", "skippable": True, "account": A}])
+        p_b = write_codes(B, ["X", "Y"])
+        bk = CodeBook(codes_path=p_b, used_path=used, account=B)
+        removed = bk.purge_processed(B)
+        left = [c["code"] for c in bk.pending_all(account=B)]
+        if removed == 0 and left == ["X", "Y"]:
+            ok("启动清理不删别的账号的码（A 兑过 X，B 的 X 仍在）")
+        else:
+            bad(f"启动清理跨账号误删：removed={removed}, B 剩余={left}")
+
+        # 2) 本账号自己已出结果的码仍要清掉（历史遗留修复没被削弱）
+        write_used([{"code": "X", "result": "success", "skippable": True, "account": B}])
+        bk2 = CodeBook(codes_path=p_b, used_path=used, account=B)
+        removed2 = bk2.purge_processed(B)
+        left2 = [c["code"] for c in bk2.pending_all(account=B)]
+        if removed2 == 1 and left2 == ["Y"]:
+            ok("本账号已处理的码仍会被清理（历史遗留修复有效）")
+        else:
+            bad(f"本账号清理失效：removed={removed2}, 剩余={left2}")
+
+        # 3) 清空已用只清指定账号
+        write_used([
+            {"code": "P", "result": "success", "skippable": True, "account": A},
+            {"code": "Q", "result": "success", "skippable": True, "account": B},
+        ])
+        bk3 = CodeBook(codes_path=write_codes(A, []), used_path=used, account=A)
+        bk3.clear_used(A)
+        remain = sorted((u["code"], u["account"]) for u in bk3.used)
+        if remain == [("Q", B)]:
+            ok("清空已用只清当前账号（B 的记录保留）")
+        else:
+            bad(f"清空已用跨账号：剩余={remain}")
+
+        # 4) is_used / record 按账号判断
+        bk4 = CodeBook(codes_path=write_codes("acc_C", []), used_path=used, account="acc_C")
+        bk4.record("Z", "success", account=A)
+        if bk4.is_used("Z", A) and not bk4.is_used("Z", B):
+            ok("is_used 按账号判断（A 兑过 Z，B 仍要尝试）")
+        else:
+            bad("is_used 没有按账号隔离（A 兑过的码，B 也被判成已用）")
+
+        # 5) 切账号后待兑换库跟着换
+        write_codes(A, ["A1"])
+        write_codes(B, ["B1"])
+        bk5 = CodeBook(codes_path=None, used_path=used, account=A)
+        bk5.switch_account(B)
+        got_b = [c["code"] for c in bk5.all()]
+        bk5.switch_account(A)
+        got_a = [c["code"] for c in bk5.all()]
+        if got_b == ["B1"] and got_a == ["A1"]:
+            ok("切账号后码库独立切换（A 看不到 B 的残留）")
+        else:
+            bad(f"切账号码库没切换：B={got_b}, A={got_a}")
+
+        # 6) 删账号连带清记录 + 码库文件
+        write_used([
+            {"code": "D1", "result": "success", "skippable": True, "account": B},
+            {"code": "D2", "result": "success", "skippable": True, "account": A},
+        ])
+        p_del = write_codes(B, ["D3"])
+        bk6 = CodeBook(codes_path=p_del, used_path=used, account=B)
+        n_del = bk6.purge_account(B)
+        if n_del == 1 and not p_del.exists() and \
+                all(u.get("account") != B for u in bk6.used):
+            ok("删账号连带清掉它的记录与码库文件")
+        else:
+            bad(f"删账号没清干净：removed={n_del}, 文件还在={p_del.exists()}")
+    finally:
+        CM.CODES_DIR = old_dir
+        shutil.rmtree(tmp, ignore_errors=True)
+
+    # 7) 每日次数按 (账号, 码) 去重
+    from app.daily import DailyLimiter
+    dtmp = Path(tempfile.mkdtemp(prefix="wuwa_daily_"))
+    try:
+        d = DailyLimiter(dtmp / "daily.json")
+        d.record_attempt("SAME", account="acc_A")
+        d.record_attempt("SAME", account="acc_B")
+        if d.count() == 2:
+            ok("同一公共码两个账号各兑一次 = 2 次尝试（不再少算）")
+        else:
+            bad(f"每日次数没按账号区分：count={d.count()}（应为 2）")
+        d.record_attempt("SAME", account="acc_A")
+        if d.count() == 2:
+            ok("同一账号重复提交同一个码不重复计数")
+        else:
+            bad(f"同一账号重复计数了：count={d.count()}（应为 2）")
+    finally:
+        shutil.rmtree(dtmp, ignore_errors=True)
+
+    # 8) 保存设置保留中文注释
+    from app.config import Config
+    ctmp = Path(tempfile.mkdtemp(prefix="wuwa_cfg_"))
+    try:
+        cfg = Config(ctmp / "config.yaml")
+        cfg.set("redeem.daily_limit", 3)
+        txt = (ctmp / "config.yaml").read_text(encoding="utf-8")
+        if "daily_limit: 3" in txt and "#" in txt:
+            ok("保存设置后 config.yaml 的中文注释仍在")
+        else:
+            bad("保存设置把 config.yaml 的注释冲掉了")
+    finally:
+        shutil.rmtree(ctmp, ignore_errors=True)
+
+    # 9) 静态检查：恢复默认 / QQ 单一来源 / 静态目录穿越
+    js = (ROOT / "app" / "gui" / "app.js").read_text(encoding="utf-8")
+    html = (ROOT / "app" / "gui" / "index.html").read_text(encoding="utf-8")
+    srv = (ROOT / "app" / "server.py").read_text(encoding="utf-8")
+
+    if '$$("#settingsForm [data-key]")' in js:
+        ok("恢复默认从表单 DOM 收集全部字段（复选框不再漏掉）")
+    else:
+        bad("恢复默认仍只取 SETTING_FIELDS（四个复选框会被漏掉）")
+    if "2132661428" not in js and "2132661428" not in html:
+        ok("QQ 号只在 app/version.py 一处定义")
+    else:
+        bad("QQ 号仍有写死副本（HTML/JS）")
+    if "relative_to" in srv and ".." in srv:
+        ok("/static/ 拦截路径穿越（只允许本目录 .png）")
+    else:
+        bad("/static/ 没有路径穿越防护")
+
+
 def main() -> int:
     print("鸣潮自动兑换工具 · 回归自检")
     check_syntax()
@@ -1252,6 +1405,7 @@ def main() -> int:
     check_input_method()
     check_floatlog_interact()
     check_blocked_flow()
+    check_account_isolation()
 
     print("\n" + "=" * 60)
     if FAILURES:

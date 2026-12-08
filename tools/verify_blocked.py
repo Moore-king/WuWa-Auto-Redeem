@@ -270,7 +270,7 @@ def check_run_pauses() -> None:
             def remaining(self, limit):
                 return max(0, limit - self.n)
 
-            def record_attempt(self, code, day=None):
+            def record_attempt(self, code, day=None, account=""):
                 self.n += 1
                 return self.n
 
