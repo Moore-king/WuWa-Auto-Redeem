@@ -132,8 +132,30 @@ class Vision:
             cls._tpl_cache.clear()
 
     # ---------- 匹配 ----------
+    @staticmethod
+    def _match_once(img, tpl, threshold: float):
+        """在 img 里找 tpl，返回 (最高分, 中心坐标或 None)。"""
+        import cv2
+        res = cv2.matchTemplate(img, tpl, cv2.TM_CCOEFF_NORMED)
+        _, max_val, _, max_loc = cv2.minMaxLoc(res)
+        if max_val < threshold:
+            return float(max_val), None
+        h, w = tpl.shape[:2]
+        return float(max_val), (int(max_loc[0] + w / 2), int(max_loc[1] + h / 2))
+
     def find_template(self, name: str, threshold: float | None = None) -> StepResult:
-        """在屏幕上找名为 <name>.png 的模板（单帧），返回中心坐标。"""
+        """在屏幕上找名为 <name>.png 的模板（单帧），返回中心坐标。
+
+        2K/4K 适配（2026-12-08 实测后加）：模板是在 1080p 下裁的，游戏跑在
+        2560x1440 / 3840x2160 时按钮的**像素尺寸**跟着变大，直接 matchTemplate
+        的分数会掉到 0.49~0.63（实测 result_used 0.982 → 0.496），等于全部失配。
+        所以第一次失败后，把画面**按高度缩回 1080** 再匹配一次，坐标按同一
+        比例反算回去 —— 实测分数恢复到 0.96~0.99。
+
+        1080p 下第一次就命中，永远不会走缩放那条路，原行为一字未改。
+        按高度而不是按 1920x1080 硬缩放，是为了 21:9 带鱼屏不变形：
+        游戏 UI 的尺寸跟高度走，宽度多出来的部分交给 matchTemplate 自己搜索。
+        """
         import cv2
         tpl = self.load_template(name)
         if tpl is None:
@@ -144,14 +166,31 @@ class Vision:
             threshold = float(config.get("redeem.recognition_threshold", 0.82))
         try:
             img = self.screen.grab()
-            res = cv2.matchTemplate(img, tpl, cv2.TM_CCOEFF_NORMED)
-            _, max_val, _, max_loc = cv2.minMaxLoc(res)
-            if max_val >= threshold:
-                h, w = tpl.shape[:2]
-                cx = int(max_loc[0] + w / 2)
-                cy = int(max_loc[1] + h / 2)
-                return StepResult(True, f"找到 {name} ({max_val:.2f})", (cx, cy))
-            return StepResult(False, f"未匹配 {name} ({max_val:.2f} < {threshold})")
+            score, pos = self._match_once(img, tpl, threshold)
+            if pos is not None:
+                return StepResult(True, f"找到 {name} ({score:.2f})", pos)
+
+            ih, iw = img.shape[:2]
+            base_h = int(RECISION_BASE[1])
+            if ih != base_h and ih > 0:
+                scale = ih / float(base_h)
+                sw = max(1, int(round(iw / scale)))
+                s2, pos2 = 0.0, None
+                try:
+                    small = cv2.resize(img, (sw, base_h), interpolation=cv2.INTER_AREA)
+                    s2, pos2 = self._match_once(small, tpl, threshold)
+                except Exception:
+                    pass
+                if pos2 is not None:
+                    ox = int(round(pos2[0] * iw / float(sw)))
+                    oy = int(round(pos2[1] * ih / float(base_h)))
+                    return StepResult(
+                        True, f"找到 {name} ({s2:.2f}，按 {iw}x{ih}→{sw}x{base_h} 缩放)",
+                        (ox, oy))
+                return StepResult(
+                    False, f"未匹配 {name} (原图 {score:.2f} / 缩放后 {s2:.2f} < {threshold})")
+
+            return StepResult(False, f"未匹配 {name} ({score:.2f} < {threshold})")
         except Exception as e:
             return StepResult(False, f"匹配异常 {name}: {e}")
 
