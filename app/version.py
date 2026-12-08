@@ -158,6 +158,11 @@
             带鱼屏不被横向拉伸。实测 2K/4K/21:9 全部命中，坐标误差 <=0.3px。
             1080p 下第一次就命中、永远不走缩放分支，原行为逐项比对无差异
             （19 个模板 x 2 张真实游戏截图，差异 0）。
+            实测覆盖：720p / 900p / 1080p / 2K / 4K / 21:9 带鱼屏，坐标误差 <=0.3px。
+            4) 退出时 Edge 进程残留：`Popen.terminate()` 只结束父进程，Edge 的
+              gpu / renderer / utility / crashpad 子进程全部活下来（实测 8 个），
+              继续占着 .browser-profile —— 目录删不掉、重新打包失败、下次可能
+              复用旧 profile。改成 taskkill /F /T 连整棵进程树一起收掉。
 等流程稳定、模板齐全、你自己用顺了，再提到 1.0 正式版。
 """
 from __future__ import annotations

@@ -432,12 +432,33 @@ def _open_window(url: str, wait_for_hwnd: bool = True):
                     break
 
 
+def _kill_tree(pid: int) -> None:
+    """终止整棵进程树。
+
+    Edge 是多进程架构（gpu-process / renderer / utility / crashpad…），
+    `Popen.terminate()` 只结束启动的那个进程，子进程会全部活下来 ——
+    实测正常退出后仍有 8 个 msedge 进程残留，继续占着 `.browser-profile`：
+    目录删不掉、重新打包失败，下次启动还可能复用旧 profile。
+    所以这里用 taskkill /T 连子进程一起收掉。
+    """
+    try:
+        subprocess.run(
+            ["taskkill", "/F", "/T", "/PID", str(int(pid))],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            timeout=5,
+        )
+    except Exception:
+        pass
+
+
 def _shutdown(reason: str = "退出"):
     """彻底关闭：浏览器窗口 -> 托盘图标 -> 控制台进程。"""
     for proc in _browser_procs:
         try:
-            if proc.poll() is None:
-                proc.terminate()
+            # 不看 proc.poll()：Edge 有时把实际渲染进程交给另一个 PID，
+            # 父进程自己先退出，poll() 已经返回了，但子树还活着。
+            _kill_tree(proc.pid)
         except Exception:
             pass
     hwnd = _find_window_by_title(WINDOW_TITLE)
