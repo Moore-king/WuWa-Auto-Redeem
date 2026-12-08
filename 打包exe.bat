@@ -4,36 +4,77 @@ cd /d "%~dp0"
 
 rem ============================================================
 rem  Build the standalone exe (onedir; auto-requests admin on launch).
-rem  Output: dist\WuWa Auto Redeem\WuWa Auto Redeem.exe
-rem  Release: zip the whole dist\WuWa Auto Redeem folder.
+rem  Output:  dist\WuWa Auto Redeem\WuWa Auto Redeem.exe
+rem  Release: dist\WuWa-Auto-Redeem-vX.X.X.zip  (folder inside the zip)
 rem  Requires: Python 3.11+ with pyinstaller installed.
+rem ============================================================
+rem  2026-12-08 Python lookup now matches the launcher: PYDIR -> PATH
+rem  -> py launcher -> common install folders -> portable runtimes.
+rem  Before this, only `where python` was tried, so a machine whose
+rem  Python is not on PATH (e.g. a portable runtime) could build nothing.
+rem  Every candidate must actually run before it is accepted.
+rem
+rem  Also added the zip step: the folder is useless if the user zips
+rem  its *contents* and loses the "WuWa Auto Redeem" top folder or the
+rem  _internal directory. One command, correct layout, versioned name.
 rem
 rem  Keep every message ASCII-only: CJK lines in a .bat get mis-parsed
 rem  by cmd.exe (tested 2026-12-08 with UTF-8 and GBK; rem lines were
 rem  executed and words split mid-line). Chinese docs live in README.md.
 rem ============================================================
 
-rem  Python: prefer PATH. If installed elsewhere, uncomment and edit:
+rem ---------- 0) locate python.exe ----------
+rem  Optional: pin your Python folder here if detection fails.
 rem  set "PYDIR=C:\Python313"
 set "PY="
+
 if defined PYDIR if exist "%PYDIR%\python.exe" set "PY=%PYDIR%\python.exe"
-if not defined PY for /f "delims=" %%i in ('where python 2^>nul') do set "PY=%%i"
+if not defined PY for /f "delims=" %%i in ('where python 2^>nul') do if not defined PY call :USEPYEXE "%%i"
+if not defined PY call :PROBE
 if not defined PY goto NOPY
 
 "%PY%" -c "import PyInstaller" >nul 2>&1
 if errorlevel 1 goto NOPYI
 
+rem ---------- 1) build ----------
 echo.
-echo [1/2] Cleaning old output and building, about 1-3 minutes...
+echo [1/3] Cleaning old output...
+if exist "dist\WuWa Auto Redeem" rmdir /s /q "dist\WuWa Auto Redeem"
+
+echo [2/3] Building, about 1-3 minutes...
 "%PY%" -m PyInstaller build_exe.spec --noconfirm --clean
 if errorlevel 1 goto FAILED
+if not exist "dist\WuWa Auto Redeem\WuWa Auto Redeem.exe" goto FAILED
+
+rem ---------- 2) package for release ----------
+echo [3/3] Packing release zip...
+set "VER="
+for /f "usebackq delims=" %%v in (`"%PY%" -c "from app.version import VERSION;print(VERSION)"`) do set "VER=%%v"
+if not defined VER set "VER=unknown"
+set "OUT=dist\WuWa-Auto-Redeem-v%VER%.zip"
+if exist "%OUT%" del /q "%OUT%"
+
+rem tar is included in Windows 10 1803+ and handles 200MB+ far
+rem faster than Compress-Archive. -C dist keeps the top folder.
+tar -a -c -f "%OUT%" -C dist "WuWa Auto Redeem" 2>nul
+if not exist "%OUT%" (
+  echo [WARN] Auto zip failed, packing with PowerShell instead...
+  powershell -NoProfile -Command "Compress-Archive -Path 'dist\WuWa Auto Redeem' -DestinationPath '%OUT%' -CompressionLevel Optimal -Force"
+)
 
 echo.
-echo [2/2] Build finished.
-echo   Exe: dist\WuWa Auto Redeem\WuWa Auto Redeem.exe
-echo   Zip the whole folder to share it.
+if exist "%OUT%" (
+  echo [OK] Exe:  dist\WuWa Auto Redeem\WuWa Auto Redeem.exe
+  echo [OK] Zip:  %OUT%   ^(this is the file to upload to Releases^)
+) else (
+  echo [OK] Exe:  dist\WuWa Auto Redeem\WuWa Auto Redeem.exe
+  echo [WARN] Zip creation failed. Right-click the folder and send to
+  echo [WARN] compressed folder, keep the top folder inside the zip.
+)
 echo.
-echo Note: config.yaml is generated on first run; templates are bundled.
+echo Note: config.yaml is generated on first run; templates are bundled,
+echo       so the zip works on a machine with no Python installed.
+echo.
 pause
 exit /b 0
 
@@ -55,3 +96,25 @@ exit /b 1
 echo [FAILED] Build failed. Copy the error above and send it to the author.
 pause
 exit /b 1
+
+rem ---------- helper: fallback search ----------
+:PROBE
+rem a) py launcher (installed by python.org installer)
+for /f "delims=" %%i in ('py -3 -c "import sys;print(sys.executable)" 2^>nul') do if not defined PY call :USEPYEXE "%%i"
+
+rem b) common per-user and machine-wide install folders.
+rem    Note: do NOT reference %ProgramFiles(x86)% here - the literal
+rem    parentheses break the for/if parser once expanded.
+for /d %%d in ("%LOCALAPPDATA%\Programs\Python\Python3*" "%ProgramFiles%\Python\Python3*" "%SystemDrive%\Python3*") do if not defined PY call :USEPYEXE "%%d\python.exe"
+
+rem c) portable runtimes shipped with some tools (never on PATH)
+for /d %%d in ("%USERPROFILE%\.workbuddy\binaries\python\versions\*") do if not defined PY call :USEPYEXE "%%d\python.exe"
+exit /b 0
+
+rem ---------- helper: accept a candidate only if it really runs ----------
+:USEPYEXE
+if not exist "%~1" exit /b 0
+"%~1" -c "import sys" >nul 2>&1
+if errorlevel 1 exit /b 0
+set "PY=%~1"
+exit /b 0
