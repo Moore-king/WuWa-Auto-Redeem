@@ -97,7 +97,7 @@ WuWa Auto Redeem/
 │   └── gui/                界面（html / css / js / assets）
 ├── assets/
 │   ├── logo/app.ico        打包图标
-│   └── templates/          19 张识别模板
+│   └── templates/          20 张识别模板
 ├── data/                   运行时数据（不进版本库，首次运行自动建）
 ├── docs/                   本文档 + README 截图 + 识别样本图
 ├── tools/                  自检脚本
