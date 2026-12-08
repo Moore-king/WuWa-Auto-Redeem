@@ -872,7 +872,7 @@ async function loadVersion() {
     const vl = $("#verLabel");
     if (vl) vl.textContent = v.version;
     const cp = $("#aboutCopyright");
-    if (cp) cp.textContent = `${v.copyright}. 当前版本 ${v.version}`;
+    if (cp) cp.textContent = v.copyright;
     const gh = $("#linkGithub");
     if (gh) gh.href = v.github_url;
     const av = $("#ahVer");
@@ -880,7 +880,7 @@ async function loadVersion() {
     const qq = $("#btnCopyQQ");
     if (qq) qq.textContent = `QQ ${v.qq}`;
     const nt = $("#aboutNote");
-    if (nt) nt.textContent = "开发中版本，接口随时可能调整";
+    if (nt) nt.textContent = "非官方工具，与库洛游戏无关";
   } catch (e) { /* 服务没起来时忽略，界面用默认占位 */ }
 }
 

@@ -34,7 +34,7 @@ except Exception:  # pragma: no cover
 from .paths import ROOT, capture_out_dir, gui_dir, templates_dir
 from .version import (
     APP_NAME, APP_SUBTITLE, AUTHOR, CONTACT_QQ, COPYRIGHT_YEAR,
-    GITHUB_REPO, GITHUB_URL, GITHUB_USER, VERSION, VERSION_DISPLAY,
+    GITHUB_REPO, GITHUB_URL, GITHUB_USER, LICENSE_NAME, VERSION, VERSION_DISPLAY,
 )
 
 GUI_DIR = gui_dir()
@@ -320,7 +320,8 @@ class AppState:
             "name": APP_NAME,
             "subtitle": APP_SUBTITLE,
             "author": AUTHOR,
-            "copyright": f"© 版权所有 {COPYRIGHT_YEAR}, {AUTHOR}",
+            "copyright": f"© {COPYRIGHT_YEAR} {AUTHOR} · {LICENSE_NAME}",
+            "license": LICENSE_NAME,
             "qq": CONTACT_QQ,
             "github_url": GITHUB_URL,
             "github_user": GITHUB_USER,

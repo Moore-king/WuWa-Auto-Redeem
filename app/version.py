@@ -166,16 +166,21 @@
               复用旧 profile。改成 taskkill /F /T 连整棵进程树一起收掉。
             2) Edge 的用户数据目录原来写在 exe 同级，跑一次就几百 MB，
               「解压即用」的文件夹会从 230MB 一路变胖，程序放进只读目录也写不进去
-              -> 改到 %LOCALAPPDATA%\WuWaAutoRedeem\browser-profile，
+              -> 改到 %LOCALAPPDATA%\\WuWaAutoRedeem\\browser-profile，
               旧的同级目录启动时自动清掉（只认有 Edge Local State 的那个）
             3) taskkill 前先用 tasklist 校验还叫 msedge.exe，避免 Windows 回收
               PID 后误杀无关进程
+    0.11.0 = 首个公开发布版本：补许可证与对外文档
+            仓库补 LICENSE（GPL-3.0 全文）、README 重写成对外版本
+            （亮点 / 截图 / 借鉴与依赖 / 许可 / 免责），界面「关于」的版权行
+            改为「© 2026 Moore-king · GPL-3.0」，底部提示从「开发中版本」
+            换成「非官方工具，与库洛游戏无关」。
 等流程稳定、模板齐全、你自己用顺了，再提到 1.0 正式版。
 """
 from __future__ import annotations
 
 # 纯数字版本，给 exe 的 VERSIONINFO 用（不能带 "v"）
-VERSION = "0.10.10"
+VERSION = "0.11.0"
 # 带前缀的显示版本，给界面用
 VERSION_DISPLAY = f"v{VERSION}"
 # 软件全名
@@ -185,6 +190,8 @@ APP_SUBTITLE = "WuWa Auto Redeem"
 # 作者 / 版权署名
 AUTHOR = "Moore-king"
 COPYRIGHT_YEAR = "2026"
+# 开源许可证（界面的「关于」区块会显示，改动时同步 LICENSE 文件）
+LICENSE_NAME = "GPL-3.0"
 # 反馈联系方式（QQ）
 CONTACT_QQ = "2132661428"
 # GitHub 项目主页（界面「项目主页」按钮、检查更新都指向这里）
