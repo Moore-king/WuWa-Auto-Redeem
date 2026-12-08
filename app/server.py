@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import select
 import socket
 import subprocess
@@ -539,8 +540,15 @@ class APIHandler(SimpleHTTPRequestHandler):
             self.send_error(404)
             return
         theme = "dark" if str(config.get("ui.theme", "light")).strip().lower() == "dark" else "light"
-        html = html.replace('<html lang="zh-CN">',
-                            f'<html lang="zh-CN" data-theme="{theme}">', 1)
+        # index.html 里静态写着 data-theme="light"（直接双击打开文件时的兜底），
+        # 这里统一覆盖成 config.yaml 里的值。用正则而不是精确匹配整行 ——
+        # 以前是 replace('<html lang="zh-CN">', ...)，只要有人给 <html> 多加一个
+        # 属性（或者改了 lang），替换就静默失配，界面永远退回深色且毫无报错。
+        html, n = re.subn(r'(<html[^>]*\sdata-theme=")[^"]*(")',
+                          lambda m: f"{m.group(1)}{theme}{m.group(2)}", html, count=1)
+        if not n:   # 连 data-theme 都没有（模板被改坏了）：直接补进去
+            html = re.sub(r"<html\b([^>]*)>",
+                          lambda m: f'<html{m.group(1)} data-theme="{theme}">', html, count=1)
         data = html.encode("utf-8")
         self.send_response(200)
         self.send_header("Content-Type", "text/html; charset=utf-8")

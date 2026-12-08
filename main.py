@@ -246,14 +246,11 @@ def _ensure_defaults():
                 encoding="utf-8")
         except Exception:
             pass
-    for rel in ("data/codes.json", "data/used_codes.json"):
-        p = ROOT / rel
-        try:
-            p.parent.mkdir(parents=True, exist_ok=True)
-            if not p.exists():
-                p.write_text("[]", encoding="utf-8")
-        except OSError:
-            pass
+    # data/ 下的码库文件不预建：它们是**按账号**命名的（codes.<账号>.json），
+    # 由 CodeBook 在第一次保存时创建（_save_codes 会自己 mkdir）。
+    # 以前这里会写两个空的 codes.json / used_codes.json，结果第一次打开软件
+    # 目录里就凭空多出两个用不上的文件 —— 用户会以为那就是码库，删错了才发现
+    # 真正的码库叫 codes.acc_default.json。
     # 模板目录：打包成 exe 时，把内置模板释放到 exe 同级，
     # 这样用户可以直接替换成自己重新裁的图。
     tpl_dir = ROOT / "assets" / "templates"

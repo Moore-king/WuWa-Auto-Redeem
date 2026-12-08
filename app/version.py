@@ -137,12 +137,23 @@
             第一帧就是对的；head 里再加一段同步脚本，只覆盖「用户手动切过」的情况。
             applyTheme 也加了 persist 参数：启动初始化不写缓存，
             否则第一次打开就把配置锁死，之后改 yaml 再也不生效。
+    0.10.8 = 发布前最后一遍端到端复查（真打包 + 解压到干净目录验证）：
+            1) main.py 会给每个新用户预建两个空的 codes.json / used_codes.json，
+              真正的码库却叫 codes.<账号>.json —— 用户看到这两个文件会以为
+              删掉它才是清库，删完发现码还在 -> 不再预建，由 CodeBook
+              在该账号第一次保存时自己创建（它会 mkdir）
+            2) 打包脚本用 for /f 调「带引号的 python 路径」取版本号，cmd 把命令名
+              解析成 `...python.exe" -c "from`，版本读不到，zip 名字静默变成
+              WuWa-Auto-Redeem-vunknown.zip -> 改成先写临时文件再 set /p 读取
+            3) 首页主题靠 replace('<html lang="zh-CN">') 精确匹配注入，以后谁给
+              <html> 加一个属性就静默失配、界面永远退回深色且无任何报错 ->
+              改成正则覆盖，并让 index.html 静态就带 data-theme="light" 兜底
 等流程稳定、模板齐全、你自己用顺了，再提到 1.0 正式版。
 """
 from __future__ import annotations
 
 # 纯数字版本，给 exe 的 VERSIONINFO 用（不能带 "v"）
-VERSION = "0.10.7"
+VERSION = "0.10.8"
 # 带前缀的显示版本，给界面用
 VERSION_DISPLAY = f"v{VERSION}"
 # 软件全名

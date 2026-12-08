@@ -49,7 +49,13 @@ if not exist "dist\WuWa Auto Redeem\WuWa Auto Redeem.exe" goto FAILED
 rem ---------- 2) package for release ----------
 echo [3/3] Packing release zip...
 set "VER="
-for /f "usebackq delims=" %%v in (`"%PY%" -c "from app.version import VERSION;print(VERSION)"`) do set "VER=%%v"
+rem Read the version via a temp file instead of `for /f ... in (`"%PY%" -c ...`)`.
+rem In usebackq mode cmd splits the quoted exe path on its own quotes, so the
+rem command name became  C:\...\python.exe" -c "from  and the version silently
+rem fell back to "unknown" (zip name became vunknown.zip - tested 2026-12-08).
+"%PY%" -c "from app.version import VERSION;print(VERSION)" > "%TEMP%\wwver.tmp" 2>nul
+if exist "%TEMP%\wwver.tmp" set /p VER=<"%TEMP%\wwver.tmp"
+if exist "%TEMP%\wwver.tmp" del /q "%TEMP%\wwver.tmp" >nul 2>&1
 if not defined VER set "VER=unknown"
 set "OUT=dist\WuWa-Auto-Redeem-v%VER%.zip"
 if exist "%OUT%" del /q "%OUT%"
