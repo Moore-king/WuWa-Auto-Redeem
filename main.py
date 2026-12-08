@@ -109,7 +109,40 @@ _browser_procs: list = []
 # 窗口标题关键字（= index.html 的 <title>）
 WINDOW_TITLE = "WuWa Auto Redeem · 鸣潮自动兑换"
 # 固定浏览器用户目录：保证所有 --app 窗口归属同一实例，避免多开
-PROFILE_DIR = ROOT / ".browser-profile"
+# 放在 %LOCALAPPDATA% 而不是 exe 同级 —— Edge 跑一次会在这里写几百 MB 缓存，
+# 放在软件目录会让「解压即用」的文件夹从 230MB 一路涨到 800MB+，
+# 而且程序放进只读目录（如 Program Files）时就写不进去、直接开不了窗口。
+def _profile_dir() -> Path:
+    base = os.environ.get("LOCALAPPDATA") or os.environ.get("APPDATA")
+    if base:
+        p = Path(base) / "WuWaAutoRedeem" / "browser-profile"
+        try:
+            p.mkdir(parents=True, exist_ok=True)
+            return p
+        except OSError:
+            pass
+    # 环境变量异常时才退回软件目录，保证极端情况下还能开窗
+    return ROOT / ".browser-profile"
+
+
+PROFILE_DIR = _profile_dir()
+
+
+def _drop_legacy_profile() -> None:
+    """旧版本把浏览器缓存写在 exe 同级，换到 LOCALAPPDATA 后把旧的清掉。
+
+    只认「软件根目录下、名字是 .browser-profile、里面有 Edge 的 Local State」
+    这三个条件同时成立的目录，避免误删同名文件夹；删不掉（还被占用）就跳过。
+    """
+    legacy = ROOT / ".browser-profile"
+    try:
+        if legacy.resolve() == PROFILE_DIR.resolve():
+            return
+        if not legacy.is_dir() or not (legacy / "Local State").exists():
+            return
+        shutil.rmtree(legacy, ignore_errors=True)
+    except Exception:
+        pass
 # 窗口操作锁：防止并发调用导致重复开窗
 _WINDOW_LOCK = threading.RLock()
 _app_hwnd = None
@@ -593,6 +626,8 @@ def main():
 
     _ensure_defaults()
     config.load()
+    # 浏览器缓存已改到 %LOCALAPPDATA%，把旧版留在软件目录的那份清掉
+    _drop_legacy_profile()
     port = int(config.get("ui.port", 8759))
     url = f"http://127.0.0.1:{port}/index.html"
 

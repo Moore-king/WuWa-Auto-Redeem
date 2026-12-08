@@ -159,16 +159,23 @@
             1080p 下第一次就命中、永远不走缩放分支，原行为逐项比对无差异
             （19 个模板 x 2 张真实游戏截图，差异 0）。
             实测覆盖：720p / 900p / 1080p / 2K / 4K / 21:9 带鱼屏，坐标误差 <=0.3px。
-            4) 退出时 Edge 进程残留：`Popen.terminate()` 只结束父进程，Edge 的
+    0.10.10 = 退出残留 + 界面缓存不再堆在软件目录：
+            1) 退出时 Edge 进程残留：`Popen.terminate()` 只结束父进程，Edge 的
               gpu / renderer / utility / crashpad 子进程全部活下来（实测 8 个），
-              继续占着 .browser-profile —— 目录删不掉、重新打包失败、下次可能
+              继续占着界面缓存目录 —— 目录删不掉、重新打包失败、下次可能
               复用旧 profile。改成 taskkill /F /T 连整棵进程树一起收掉。
+            2) Edge 的用户数据目录原来写在 exe 同级，跑一次就几百 MB，
+              「解压即用」的文件夹会从 230MB 一路变胖，程序放进只读目录也写不进去
+              -> 改到 %LOCALAPPDATA%\WuWaAutoRedeem\browser-profile，
+              旧的同级目录启动时自动清掉（只认有 Edge Local State 的那个）
+            3) taskkill 前先用 tasklist 校验还叫 msedge.exe，避免 Windows 回收
+              PID 后误杀无关进程
 等流程稳定、模板齐全、你自己用顺了，再提到 1.0 正式版。
 """
 from __future__ import annotations
 
 # 纯数字版本，给 exe 的 VERSIONINFO 用（不能带 "v"）
-VERSION = "0.10.9"
+VERSION = "0.10.10"
 # 带前缀的显示版本，给界面用
 VERSION_DISPLAY = f"v{VERSION}"
 # 软件全名
