@@ -13,3 +13,7 @@ data/accounts.json.bak-*
 data/used_codes.json.bak-*
 data/codes.*.json
 data/codes.json
+
+# AI 工作记忆（与软件无关，绝不外传）
+.workbuddy/
+

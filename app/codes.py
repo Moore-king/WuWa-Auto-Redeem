@@ -323,8 +323,7 @@ class CodeBook:
                     return i
         return -1
 
-    def record(self, code: str, result: str = "success", account: str = "",
-               keep_for_others: bool = False) -> None:
+    def record(self, code: str, result: str = "success", account: str = "") -> None:
         """记录一次兑换结果。
 
         result 取值见 RESULT_LABELS。同一码重复记录会**更新**结果和时间，

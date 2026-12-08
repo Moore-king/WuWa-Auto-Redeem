@@ -255,19 +255,6 @@ class Input:
 
 
 # ---------------------------------------------------------------- 流程编排
-def _multi_account() -> bool:
-    """是否有多于一个账号 —— 决定「出结果后要不要把码从码库移出」。
-
-    单账号：移出（库干净，和以前行为一致）。
-    多账号：不移出 —— 前瞻码每个账号能各兑一次，移了别的号就没得兑了。
-    """
-    try:
-        from .accounts import accounts
-        return len(accounts.list) > 1
-    except Exception:
-        return False
-
-
 def _current_account_id() -> str:
     """当前账号 id —— 只用来给「已用记录」打标签，不影响兑换流程。
 

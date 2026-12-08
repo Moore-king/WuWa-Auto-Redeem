@@ -26,7 +26,6 @@ ui:
   theme: dark
   port: 8759                    # 本地服务端口，被占用可改
   open_browser: true            # 启动时自动打开界面窗口
-  hide_console: true            # 启动后把黑色命令行窗口缩到系统托盘（右下角）
   close_action: quit            # 点窗口×的行为：quit=直接退出程序(推荐) / tray=隐藏到托盘继续运行
   floatlog_auto_show: true      # 任务开始时自动打开悬浮窗（界面「▣ 悬浮窗」按钮仍可随时手动开关）
   floatlog_auto_hide: true      # 任务停止/结束后自动隐藏悬浮窗（false = 一直留在屏幕上）

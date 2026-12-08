@@ -104,19 +104,11 @@ window.addEventListener("hashchange", () => gotoPage(location.hash.slice(1), fal
    侧边栏顶部那张卡显示当前账号，点它进账号页。 */
 let accountsState = null;
 
-function markOf(name) {
-  // 头像字母：中文取第一个字，英文取首字母大写（三月七用的也是这个套路）
-  const s = String(name || "").trim();
-  return s ? s[0].toUpperCase() : "默";
-}
-
 function renderAccountCard() {
   if (!accountsState) return;
   const cur = (accountsState.list || []).find(a => a.id === accountsState.current) || {};
   const name = $("#acName"), meta = $("#acMeta");
   if (name) name.textContent = cur.name || "默认账号";
-  const mark = $("#acMark");
-  if (mark && mark.tagName !== "IMG") mark.textContent = markOf(cur.name);
   if (meta) {
     const bits = [cur.server || "国服"];
     bits.push(cur.uid ? `UID ${cur.uid}` : "未绑定 UID");
