@@ -22,7 +22,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any, Dict, Optional
 
-from .daily import RESET_HOUR, next_reset_at, server_day
+from .daily import RESET_HOUR, next_reset_at, server_day, server_now
 from .paths import ROOT  # 打包成 exe 后也能定位到数据目录
 
 BLOCKED_PATH = ROOT / "data" / "blocked_state.json"
@@ -62,7 +62,7 @@ class BlockedState:
     def mark_blocked(self, remaining: int = 0) -> Dict[str, Any]:
         """记一次撞墙。返回写入的状态。"""
         with self._lock:
-            now = datetime.now()
+            now = server_now()
             data = {
                 "blocked_at": now.isoformat(timespec="seconds"),
                 "reset_at": next_reset_at(now).isoformat(timespec="seconds"),
@@ -91,7 +91,7 @@ class BlockedState:
                         datetime.fromisoformat(str(data.get("blocked_at"))))
                 except Exception:
                     return None
-            if datetime.now() >= reset_at:
+            if server_now() >= reset_at:
                 # 已经过日切点 → 自动解除，并清掉文件（下次撞墙重新写）
                 self.clear()
                 return None

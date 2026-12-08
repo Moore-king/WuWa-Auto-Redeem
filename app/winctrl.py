@@ -83,9 +83,15 @@ def find_window(keyword: str) -> Optional[WindowInfo]:
         cls = win32gui.GetClassName(hwnd)
         plain = "".join(title.split()).lower()  # 去掉「鸣潮  」这类尾部空格
         score = 0
-        if any(plain == k.replace(" ", "") for k in keys):
+        exact = any(plain == k.replace(" ", "") for k in keys)
+        if exact:
             score += 100
         elif any(k in low for k in keys):
+            # 只是「标题里带关键字」：可能是浏览器标签页、记事本、聊天窗口。
+            # 这类窗口不是游戏，对它截图+点击毫无意义还可能误点，
+            # 所以只有同时命中已知游戏窗口类名才给分，否则直接跳过。
+            if cls not in _GAME_CLASSES:
+                return
             score += 20
         if cls in _GAME_CLASSES:
             score += 60
@@ -207,7 +213,13 @@ def get_window_rect(hwnd: int) -> Tuple[int, int, int, int]:
 
 
 def is_locked() -> bool:
-    """粗略判断系统是否处于锁屏/安全桌面。"""
+    """粗略判断系统是否处于锁屏/安全桌面。
+
+    判据：能打开输入桌面、且它的名字是「Default」才算没锁屏。
+    锁屏时 OpenInputDesktop 会失败或拿到 Winlogon 桌面。
+    （以前这里写着 `if False else None` 的占位代码，恒返回 False，
+    等于这个函数从来没生效过。）
+    """
     if not HAS_WIN32:
         return False
     try:
@@ -215,13 +227,34 @@ def is_locked() -> bool:
         if not hdesk:
             return True
         try:
-            name = win32gui.GetUserObjectInformation if False else None  # 占位，避免误用
-            return False
+            name = _desktop_name(hdesk)
+            return bool(name) and name.lower() != "default"
         finally:
             win32api.CloseDesktop(hdesk)
     except Exception:
         # 无法打开输入桌面通常意味着锁屏
         return True
+
+
+def _desktop_name(hdesk) -> str:
+    """取桌面对象的名字（pywin32 没有直接封装，走 ctypes）。"""
+    try:
+        import ctypes
+        from ctypes import wintypes
+        user32 = ctypes.WinDLL("user32", use_last_error=True)
+        need = wintypes.DWORD(0)
+        # UOI_NAME = 2
+        user32.GetUserObjectInformationW(
+            wintypes.HANDLE(int(hdesk)), 2, None, 0, ctypes.byref(need))
+        if not need.value:
+            return ""
+        buf = ctypes.create_unicode_buffer(need.value)
+        if not user32.GetUserObjectInformationW(
+                wintypes.HANDLE(int(hdesk)), 2, buf, need, ctypes.byref(need)):
+            return ""
+        return buf.value
+    except Exception:
+        return ""
 
 
 _DXCAM = None
@@ -280,6 +313,10 @@ def _printwindow_capture(hwnd: int) -> Optional[np.ndarray]:
     """
     if not HAS_WIN32:
         return None
+    hwnd_dc = None
+    mfc_dc = None
+    save_dc = None
+    bmp = None
     try:
         import ctypes
         l, t, r, b = win32gui.GetClientRect(hwnd)
@@ -297,10 +334,6 @@ def _printwindow_capture(hwnd: int) -> Optional[np.ndarray]:
         finally:
             bits = bmp.GetBitmapBits(True)
             info = bmp.GetInfo()
-            save_dc.DeleteDC()
-            mfc_dc.DeleteDC()
-            win32gui.ReleaseDC(hwnd, hwnd_dc)
-            win32gui.DeleteObject(bmp.GetHandle())
         img = np.frombuffer(bits, dtype=np.uint8)
         bpp = info["bmBitsPixel"] // 8
         img = img.reshape(info["bmHeight"], info["bmWidthBytes"] // bpp, bpp)
@@ -310,6 +343,28 @@ def _printwindow_capture(hwnd: int) -> Optional[np.ndarray]:
         return np.ascontiguousarray(img)
     except Exception:
         return None
+    finally:
+        # 整段兜底释放：以前 GetWindowDC / CreateDCFromHandle 都在 try 之外，
+        # CreateCompatibleBitmap 一抛异常，两个 DC 就全泄漏了；截图是热循环，
+        # 泄漏累积起来会让整个进程句柄耗尽。
+        # 位图交给 PyCBitmap 析构（它持有所有权），不能再显式 DeleteObject，
+        # 否则同一个句柄会被删两次，可能误删无关的 GDI 对象。
+        try:
+            if bmp is not None:
+                bmp.DeleteObject()
+        except Exception:
+            pass
+        for dc in (save_dc, mfc_dc):
+            try:
+                if dc is not None:
+                    dc.DeleteDC()
+            except Exception:
+                pass
+        try:
+            if hwnd_dc is not None:
+                win32gui.ReleaseDC(hwnd, hwnd_dc)
+        except Exception:
+            pass
 
 
 def capture_window(hwnd: int, try_topmost: bool = False) -> Optional[np.ndarray]:
@@ -610,7 +665,14 @@ def post_scroll(hwnd: int, x: int, y: int, amount: int) -> None:
         return
     import ctypes
     WHEEL_DELTA = 120
-    lp = win32api.MAKELONG(int(x), int(y))
+    # WM_MOUSEWHEEL 的 lParam 按 MSDN 必须是**屏幕坐标**（不是客户区坐标），
+    # 游戏按它定位光标。传客户区坐标时游戏会以为光标在窗口外，
+    # 表现为「滚了好几次都找不到兑换码入口」。
+    try:
+        sx, sy = win32gui.ClientToScreen(hwnd, (int(x), int(y)))
+    except Exception:
+        sx, sy = int(x), int(y)
+    lp = win32api.MAKELONG(int(sx), int(sy))
     steps = abs(int(amount)) if amount else 0
     direction = -1 if amount < 0 else 1
     for _ in range(steps):
@@ -636,8 +698,30 @@ def set_foreground(hwnd: int) -> bool:
         return False
     try:
         import ctypes
-        user32 = ctypes.windll.user32
-        kernel32 = ctypes.windll.kernel32
+        from ctypes import wintypes
+        user32 = ctypes.WinDLL("user32", use_last_error=True)
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        # 必须声明 argtypes/restype：HWND 在 64 位上是 64 位指针，
+        # 不声明的话 ctypes 按 c_int 传参/返回，句柄值超过 2^31 时
+        # GetForegroundWindow() == hwnd 永远为假，前台切换就"看起来没生效"。
+        user32.IsWindow.argtypes = [wintypes.HWND]
+        user32.IsWindow.restype = wintypes.BOOL
+        user32.IsIconic.argtypes = [wintypes.HWND]
+        user32.IsIconic.restype = wintypes.BOOL
+        user32.ShowWindow.argtypes = [wintypes.HWND, ctypes.c_int]
+        user32.ShowWindow.restype = wintypes.BOOL
+        user32.SetForegroundWindow.argtypes = [wintypes.HWND]
+        user32.SetForegroundWindow.restype = wintypes.BOOL
+        user32.BringWindowToTop.argtypes = [wintypes.HWND]
+        user32.BringWindowToTop.restype = wintypes.BOOL
+        user32.GetForegroundWindow.restype = wintypes.HWND
+        user32.GetWindowThreadProcessId.argtypes = [
+            wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
+        user32.GetWindowThreadProcessId.restype = wintypes.DWORD
+        user32.AttachThreadInput.argtypes = [
+            wintypes.DWORD, wintypes.DWORD, wintypes.BOOL]
+        user32.AttachThreadInput.restype = wintypes.BOOL
+        kernel32.GetCurrentThreadId.restype = wintypes.DWORD
         SW_RESTORE = 9
         if not hwnd or not user32.IsWindow(hwnd):
             return False

@@ -58,8 +58,21 @@ let pollTimer = null;
 let lastLibSig = "";
 
 /* ---------- 工具 ---------- */
+// 服务连通状态：以前请求失败全都静默吞掉，界面一点提示都没有，
+// 用户只会觉得「按钮点了没反应 / 界面卡死了」。
+let svcOnline = true;
+function setSvcStatus(online) {
+  if (online === svcOnline) return;
+  svcOnline = online;
+  const el = $("#svcStatus");
+  if (!el) return;
+  el.textContent = online ? "服务运行中" : "服务已断开，正在重连…";
+  const dot = el.previousElementSibling;
+  if (dot) dot.classList.toggle("offline", !online);
+}
 async function api(path, opts = {}) {
   const r = await fetch(path, opts);
+  setSvcStatus(true);
   return r.json();
 }
 function post(path, body = {}) {
@@ -67,6 +80,9 @@ function post(path, body = {}) {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
+  }).catch(err => {
+    setSvcStatus(false);
+    throw err;
   });
 }
 let toastTimer;
@@ -82,8 +98,10 @@ const esc = (s) => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;
 /* ---------- 导航（支持 #hash 记忆当前页，刷新不跳回） ---------- */
 const PAGES = ["redeem", "codes", "templates", "accounts", "settings"];
 let firstPaint = true;   // 首屏不做淡入动画（打开即见内容，也避免截图发淡）
+let currentPage = "";    // 当前所在页；用来避免 hashchange 重复加载数据
 function gotoPage(name, pushHash = true) {
   if (!PAGES.includes(name)) name = "redeem";
+  currentPage = name;
   $$(".nav-item").forEach(b => b.classList.remove("active"));
   $$(".page").forEach(p => p.classList.remove("active"));
   const btn = $(`.nav-item[data-page="${name}"]`);
@@ -103,7 +121,13 @@ function gotoPage(name, pushHash = true) {
 $$(".nav-item").forEach(btn => {
   btn.addEventListener("click", () => gotoPage(btn.dataset.page));
 });
-window.addEventListener("hashchange", () => gotoPage(location.hash.slice(1), false));
+// hashchange 只切 DOM、不重新拉数据：gotoPage 点导航时已经加载过了，
+// 这里再调一次会让 loadCodes/loadSettings 等跑两遍 ——
+// 设置表单会被第二次渲染整个冲掉（用户刚填到一半就没了）。
+window.addEventListener("hashchange", () => {
+  const name = location.hash.slice(1);
+  if (name !== currentPage) gotoPage(name, false);
+});
 
 /* ---------- 账号管理 ----------
    账号只是「已用记录的标签」，程序不切游戏登录态。
@@ -173,10 +197,9 @@ function closeAccountForm() {
 }
 
 $("#btnAddAccount")?.addEventListener("click", () => {
-  const f = $("#accountForm");
-  if (!f) return;
-  if (f.hidden) openAccountForm(null);
-  else closeAccountForm();
+  // 永远打开「新建」表单。以前是「表单显示着就关闭」，
+  // 用户正在编辑某个账号时点「+ 添加账号」，编辑内容直接被关掉了。
+  openAccountForm(null);
 });
 $("#accCancelBtn")?.addEventListener("click", closeAccountForm);
 
@@ -199,7 +222,8 @@ $("#accountForm")?.addEventListener("submit", async (e) => {
     closeAccountForm();
     toast(editId ? `已保存「${name}」` : `已添加账号「${name}」`);
   } else {
-    toast(r?.message || "添加失败");
+    // 编辑失败时不能提示「添加失败」，用户会以为是新建出了问题
+    toast(r?.message || (editId ? "保存修改失败" : "添加失败"));
   }
 });
 
@@ -220,9 +244,10 @@ $("#accountList")?.addEventListener("click", async (e) => {
       renderAccountList();
       renderAccountCard();
       toast("已切换账号，已用兑换码已按新账号过滤");
-      if ($("#page-codes")?.classList.contains("active")) {
-        try { await loadCodes(); renderUsed(); } catch (err) { /* 忽略 */ }
-      }
+      // 必须无条件刷新并清掉签名：否则在账号页切号后回兑换页，
+      // applyState 发现「待兑换数没变」就不刷新，界面还显示旧账号的码库。
+      lastLibSig = "";
+      try { await loadCodes(); renderUsed(); } catch (err) { /* 忽略 */ }
     } else {
       toast(r?.message || "切换失败");
     }
@@ -237,9 +262,8 @@ $("#accountList")?.addEventListener("click", async (e) => {
       renderAccountCard();
       const n = r.removed_records || 0;
       toast(n ? `已删除「${name}」，同时清掉 ${n} 条兑换记录` : `已删除「${name}」`);
-      if ($("#page-codes")?.classList.contains("active")) {
-        try { await loadCodes(); renderUsed(); } catch (err) { /* 忽略 */ }
-      }
+      lastLibSig = "";
+      try { await loadCodes(); renderUsed(); } catch (err) { /* 忽略 */ }
     } else {
       toast(r?.message || "删除失败");
     }
@@ -364,14 +388,21 @@ function resetStatsUI() {
 }
 
 function renderState(s) {
+  // running 现在包含「停止中」：停止后线程还要收尾，这期间兑换按钮必须禁用，
+  // 否则再点一次会起第二个线程，两个线程同时抢剪贴板、同时点游戏弹窗。
   const running = s.running;
+  const stopping = s.state === "stopping";
   const redeemBtn = $("#btnRedeemNow");
   if (redeemBtn) redeemBtn.disabled = running;
   if ($("#codeInput")) $("#codeInput").disabled = running;
   if ($("#codeExpiry")) $("#codeExpiry").disabled = running;
-  $("#btnStop").disabled = !running;
+  const stopBtn = $("#btnStop");
+  if (stopBtn) {
+    stopBtn.disabled = !running || stopping;
+    stopBtn.textContent = stopping ? "正在停止…" : "停止";
+  }
   const badge = $("#runBadge");
-  badge.textContent = running ? "运行中" : "就绪";
+  badge.textContent = stopping ? "停止中" : (running ? "运行中" : "就绪");
   badge.classList.toggle("running", running);
   // 0.4.0 起只有真后台一种模式，顶部提示条为静态文案（HTML 里写死）
   const st = s.stats || {};
@@ -483,7 +514,8 @@ function applyState(s) {
   const sig = JSON.stringify([s.stats, s.pending]);
   if (sig !== lastLibSig) {
     lastLibSig = sig;
-    loadCodes();
+    // 不加 catch 的话，服务断开时每次状态变化都抛一个 unhandledrejection
+    loadCodes().catch(() => setSvcStatus(false));
   }
 }
 
@@ -491,7 +523,10 @@ async function poll() {
   try {
     const s = await api("/api/state?since=" + lastLogId);
     applyState(s);
-  } catch (e) { /* 服务暂不可用时忽略 */ }
+  } catch (e) {
+    // 服务不可用时把侧栏状态改成「已断开」，否则用户以为界面卡死了
+    setSvcStatus(false);
+  }
 }
 
 /* ---------- 实时推送：SSE（v0.6.0 起替代 1 秒轮询） ----------
@@ -579,9 +614,16 @@ function renderUsed() {
   }
   // 「N 个已用」必须和下面这个列表同口径（只看当前账号）。
   // 以前直接用 usedCodes.length（全部账号总数），数字和列表对不上。
-  const countEl = $("#usedCount");
-  if (countEl) countEl.textContent = `${items.length} 个已用`;
+  // 搜索时两个数字必须同口径：以前 usedCount 取过滤前、usedStatMini 取过滤后，
+  // 搜一下就出现「30 个已用 / 2 条记录」这种自相矛盾的画面。
+  const total = items.length;
   if (kw) items = items.filter(i => i.code.toLowerCase().includes(kw));
+  const countEl = $("#usedCount");
+  if (countEl) {
+    countEl.textContent = kw && items.length !== total
+      ? `${items.length} / ${total} 个已用`
+      : `${total} 个已用`;
+  }
   const mini = $("#usedStatMini");
   if (mini) {
     const n = items.length;
@@ -858,8 +900,21 @@ $("#btnSaveConfig").addEventListener("click", async () => {
     updates[el.dataset.key] = el.type === "checkbox" ? el.checked
       : el.type === "number" ? Number(el.value) : el.value;
   });
-  await post("/api/config", updates);
-  toast("设置已保存");
+  // 以前不看返回值一律提示「设置已保存」：后端校验失败（比如端口填了 0）
+  // 也照样提示成功，用户重启后界面直接打不开，却以为保存成功了。
+  let r;
+  try {
+    r = await post("/api/config", updates);
+  } catch (e) {
+    toast("保存失败：服务无响应");
+    return;
+  }
+  if (!r || !r.ok) {
+    toast((r && r.message) || "保存失败");
+    return;
+  }
+  const portChanged = "ui.port" in updates;
+  toast(portChanged ? "设置已保存（端口已改，需重启程序才生效）" : "设置已保存");
 });
 
 /* ---------- 关于（版本 / 反馈 / 检查更新） ---------- */

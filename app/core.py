@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 import os
+import re
 import threading
 import time
 from dataclasses import dataclass, field
@@ -26,7 +27,44 @@ from .housekeeping import prune_shots
 
 from .paths import ROOT  # 打包成 exe 后也能定位到数据目录
 from .paths import templates_dir
-TPL_DIR = templates_dir()
+
+
+class _LazyDir:
+    """惰性求值的目录代理。
+
+    为什么不能 import 期就定死：`templates_dir()` 的规则是「exe 同级有 png
+    就优先用同级，否则用包内那份」。而 main.py 是先 import 各模块、后才把
+    内置模板复制到同级目录的 —— import 期求值时同级目录还是空的，于是
+    永久指向包内那份。后果就是 README 承诺的「用户可以直接替换自己重新
+    裁的图」在本次运行里不生效，必须重启。
+    改成每次访问时才解析，模板替换立即生效。
+    """
+
+    __slots__ = ()
+
+    def _p(self):
+        return templates_dir()
+
+    def __truediv__(self, other):
+        return self._p() / other
+
+    def __str__(self):
+        return str(self._p())
+
+    def __repr__(self):
+        return repr(self._p())
+
+    def __fspath__(self):
+        return str(self._p())
+
+    def __eq__(self, other):
+        return self._p() == other
+
+    def __hash__(self):
+        return hash(self._p())
+
+
+TPL_DIR = _LazyDir()
 RECISION_BASE = (1920.0, 1080.0)  # 模板/坐标基准分辨率
 
 
@@ -51,6 +89,9 @@ class StepResult:
     ok: bool
     message: str = ""
     pos: Optional[Tuple[int, int]] = None
+    # fatal=True 表示「再等也没用」（截图失败、窗口没了），
+    # 等待循环应当立刻返回，而不是白等到超时。
+    fatal: bool = False
 
 
 # ---------------------------------------------------------------- 截图
@@ -192,6 +233,12 @@ class Vision:
 
             return StepResult(False, f"未匹配 {name} ({score:.2f} < {threshold})")
         except Exception as e:
+            # 截图本身失败（窗口最小化 / 权限不足 / 游戏进程退了）要单独报出来。
+            # 以前统一吞成「匹配异常」，用户只会看到一串「匹配异常 …」然后
+            # 「无法定位X，任务中止」，完全猜不到真因是窗口被最小化了。
+            msg = str(e)
+            if "截图失败" in msg or "未初始化" in msg:
+                return StepResult(False, f"截图失败：{msg}", fatal=True)
             return StepResult(False, f"匹配异常 {name}: {e}")
 
     @staticmethod
@@ -229,6 +276,9 @@ class Vision:
         while time.time() < deadline:
             last = self.find_stable(name, threshold, confirm)
             if last.ok:
+                return last
+            # 截图失败（窗口最小化/权限不足）再等也是白等，立刻把真因报上去
+            if last.fatal:
                 return last
             time.sleep(interval)
         return last
@@ -356,6 +406,11 @@ class Redeemer:
         self.input = Input()
         self.state = State.IDLE
         self._stop = threading.Event()
+        self._seq_lock = threading.Lock()
+        # 任务代次：每启动一次 +1。旧线程收尾时靠它判断「我还是当前任务吗」，
+        # 否则旧线程的 finally 会把新任务的状态写回 IDLE，界面显示空闲，
+        # 用户又能再点一次启动 —— 变成三个线程同时操作游戏。
+        self._run_seq = 0
         self.stats = {"success": 0, "failed": 0, "skipped": 0}
         self.abnormal = 0        # 本批「没拿到游戏结果」的码数（技术问题）
         self._hotkey = None
@@ -369,8 +424,20 @@ class Redeemer:
             self.state = State.STOPPING
             self.log("收到停止指令，将在当前步骤后停止…", LogLevel.WARN)
 
+    def _superseded(self, my_seq: int) -> bool:
+        """我这个线程是不是已经被更新的任务顶掉了。"""
+        with self._seq_lock:
+            return my_seq != self._run_seq
+
     def is_running(self) -> bool:
-        return self.state == State.RUNNING
+        # STOPPING 也算「还在跑」：点了停止之后线程还要收尾（关弹窗、领奖
+        # 最多十几秒），这段时间里如果允许再次启动，就会出现两个线程同时
+        # 抢剪贴板、同时点游戏弹窗 —— 码被重复提交、点错按钮、停不下来。
+        return self.state in (State.RUNNING, State.STOPPING)
+
+    def is_busy(self) -> bool:
+        """线程是否真的还活着（比状态机更可靠：状态可能已被旧线程写回 IDLE）。"""
+        return self.state in (State.RUNNING, State.STOPPING)
 
     def _sleep(self, key: str) -> None:
         time.sleep(float(config.get(f"redeem.{key}", 0.4)))
@@ -853,7 +920,13 @@ class Redeemer:
         d = ROOT / "logs"
         try:
             d.mkdir(parents=True, exist_ok=True)
-            self.screen.save(d / f"{tag}.png")
+            # 兑换码可能含 \ / : * ? " < > | 等字符，直接拼文件名会写失败
+            # （cv2.imwrite 静默返回 False，截图悄悄丢了），含 .. 还能写到
+            # logs 外面去。统一清洗成安全文件名。
+            safe = re.sub(r'[\\/:*?"<>|\s]+', "_", str(tag or "last_result")).strip("._")
+            if not safe:
+                safe = "last_result"
+            self.screen.save(d / f"{safe[:80]}.png")
         except Exception:
             pass
         try:
@@ -899,15 +972,17 @@ class Redeemer:
         available = [(t, o, m, lv, k) for t, o, m, lv, k in self.RESULT_TEMPLATES
                      if (TPL_DIR / f"{t}.png").exists()]
         if not available:
-            # 没有结果模板：只能以「兑换弹窗关闭」作为提交成功的信号
+            # 一个结果模板都没有：不能凭「弹窗关了」就记成功 ——
+            # 用户自己按 ESC、或红条把布局顶歪导致弹窗消失，都会被误记成成功，
+            # 码被移出待兑换库再也不试了。宁可记 unknown 保留在库里。
             timeout = float(config.get("redeem.per_code_timeout", 12))
             deadline = time.time() + timeout
             while time.time() < deadline and not self._stop.is_set():
                 if not self._dialog_open():
-                    self.log(f"兑换弹窗已关闭，判定提交成功: {code}", LogLevel.OK)
+                    self.log(f"兑换弹窗已关闭，但没有结果模板，无法确认是否成功: {code}",
+                             LogLevel.WARN)
                     self._save_result_shot(f"result_{code}")
-                    codebook.record(code, "success", account=_current_account_id())
-                    return "success"
+                    return "unknown"
                 time.sleep(0.3)
             self.log(f"提交后 {timeout:g} 秒内没有结果提示: {code}", LogLevel.WARN)
             self._save_result_shot()
@@ -968,8 +1043,11 @@ class Redeemer:
                 break
             time.sleep(0.2)
         if not self._tap_safe("result_success_confirm"):
-            # 无专用模板时，用「兑换提示」弹窗的确认按钮坐标兜底
-            self.input.click_relative(1261, 677)
+            # 模板没命中时**不能盲点坐标**：弹窗可能已经自己消失，
+            # 那一点击就砸在游戏世界里（角色乱动/误触按钮）。
+            # 改用 ESC 关弹窗 —— ESC 对「兑换提示」弹窗同样有效，且无副作用。
+            self.log("没识别到成功弹窗的确认按钮，改用 ESC 关闭", LogLevel.WARN)
+            self.input.press("esc")
         self._sleep("delay_after_click")
 
     def _close_redeem_dialog(self) -> None:
@@ -1078,6 +1156,12 @@ class Redeemer:
         return False
 
     def run(self, server: str = "cn") -> Dict[str, int]:
+        # 抢占代次：只有拿到最新代次的线程才有资格改状态。
+        # 这样即使旧线程还没收尾就又启动了新任务，旧线程也会立刻发现
+        # 「我不是当前任务了」而安静退出，不会去动剪贴板、窗口和状态。
+        with self._seq_lock:
+            self._run_seq += 1
+            my_seq = self._run_seq
         self.state = State.RUNNING
         self._stop.clear()
         self.stats = {"success": 0, "failed": 0, "skipped": 0}
@@ -1130,7 +1214,7 @@ class Redeemer:
             interval = float(config.get("redeem.interval_between_codes", 5.0))
             self.log(f"待兑换 {len(pending)} 个码，每个间隔 {interval:g} 秒", LogLevel.INFO)
             for idx, item in enumerate(pending):
-                if self._stop.is_set():
+                if self._stop.is_set() or self._superseded(my_seq):
                     break
                 # 每轮都重新检查上限（尝试一次就 +1，所以这里动态判断）
                 if daily_limit > 0 and daily_limiter.count() >= daily_limit:
@@ -1153,6 +1237,8 @@ class Redeemer:
                 if outcome == "blocked":
                     # 撞到游戏限流：服务器今天不再受理任何兑换。
                     # 剩余的码**不标记为已用**，全部留在待兑换库里，明天接着兑。
+                    # 当前这个撞墙的码**不会**被标记已用，同样留在待兑换库里，
+                    # 所以它也算「剩余」，明天会连它一起重试。
                     remaining = len(pending) - idx
                     self.log(
                         f"游戏提示「{self.BLOCKED_TEXT}」—— "
@@ -1231,6 +1317,16 @@ class Redeemer:
             self.log(f"任务异常: {e}", LogLevel.ERROR)
             self.log(traceback.format_exc(), LogLevel.ERROR)
         finally:
+            if self._superseded(my_seq):
+                # 已经被新任务顶掉了：只收自己的尾，绝不动共享状态
+                # （否则会把新任务的状态写回 IDLE、还会还原掉新任务正在用的剪贴板）。
+                if self._hotkey is not None:
+                    try:
+                        self._hotkey.stop()
+                    except Exception:
+                        pass
+                    self._hotkey = None
+                return self.stats
             self._restore_clipboard()
             self._reset_mode()
             if self._hotkey is not None:

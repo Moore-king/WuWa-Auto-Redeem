@@ -314,11 +314,19 @@ class FloatingLog:
     # ---------- 窗口创建 ----------
     def start(self) -> bool:
         if self._thread is not None:
-            return True
+            return bool(self.hwnd)
         self._load_state()
+        self._ready.clear()
         self._thread = threading.Thread(target=self._message_loop, daemon=True)
         self._thread.start()
-        return self._ready.wait(timeout=3.0)
+        self._ready.wait(timeout=3.0)
+        # 必须校验 hwnd：窗口创建失败时 _message_loop 也会 set() _ready，
+        # 以前这里直接返回 True，调用方以为窗口开好了，接着对 hwnd=0 调
+        # ShowWindow 抛异常，只写进错误日志，界面却显示「已打开」。
+        if not self.hwnd:
+            self._thread = None
+            return False
+        return True
 
     def _message_loop(self) -> None:
         try:
@@ -412,12 +420,11 @@ class FloatingLog:
     def _apply_region(self) -> None:
         """按当前尺寸重建圆角区域（缩放后必须重建，否则圆角错位）。"""
         try:
-            if self._region:
-                try:
-                    win32gui.DeleteObject(self._region)
-                except Exception:
-                    pass
-                self._region = 0
+            # 注意：SetWindowRgn 成功后 region 的所有权就归系统了，
+            # 这里**不能**再 DeleteObject 旧的 —— 那是在释放系统持有的 GDI 对象，
+            # 拖拽缩放时高频触发，迟早把无关对象删掉导致崩溃。
+            # 正确做法是只把引用清零，让系统自己回收上一次那个 region。
+            self._region = 0
             region = win32gui.CreateRoundRectRgn(
                 0, 0, self._width + 1, self._height + 1, CORNER, CORNER)
             win32gui.SetWindowRgn(self.hwnd, region, True)
@@ -992,11 +999,18 @@ class FloatingLog:
         return 0
 
     def _on_paint(self, hwnd, msg, wparam, lparam):
+        # 必须走 BeginPaint/EndPaint：直接 GetDC 画完不校验更新区域的话，
+        # Windows 会认为这块区域还是「脏」的，于是无限重发 WM_PAINT ——
+        # 表现为只要悬浮窗开着 CPU 就飙到单核 100%，而且每帧新建一套位图+DC。
+        hdc = None
+        mdc = None
+        memdc = None
+        bmp = None
         try:
             W, H = self._width, self._height
-            hdc = win32gui.GetDC(hwnd)
-            mdc = win32ui.CreateDCFromHandle(hdc)
             # 双缓冲，避免闪烁
+            hdc, ps = win32gui.BeginPaint(hwnd)
+            mdc = win32ui.CreateDCFromHandle(hdc)
             memdc = mdc.CreateCompatibleDC()
             bmp = win32ui.CreateBitmap()
             bmp.CreateCompatibleBitmap(mdc, W, H)
@@ -1004,11 +1018,32 @@ class FloatingLog:
             self._draw_content(memdc)
             # 从内存 DC 拷到窗口 DC
             mdc.BitBlt((0, 0), (W, H), memdc, (0, 0), win32con.SRCCOPY)
-            memdc.DeleteDC()
-            win32gui.DeleteObject(bmp.GetHandle())
-            win32gui.ReleaseDC(hwnd, hdc)
         except Exception:
             self._dump_error("paint")
+        finally:
+            # 异常路径也要释放，否则绘制持续失败时每帧泄漏一套 GDI 对象，
+            # 句柄耗尽后整个进程都画不出东西。
+            # 位图交给 PyCBitmap 自己析构（它内部已持有所有权），
+            # 这里不能再 DeleteObject，否则同一句柄会被删两次。
+            try:
+                if bmp is not None:
+                    bmp.DeleteObject()
+            except Exception:
+                pass
+            try:
+                if memdc is not None:
+                    memdc.DeleteDC()
+            except Exception:
+                pass
+            try:
+                if mdc is not None:
+                    mdc.DeleteDC()
+            except Exception:
+                pass
+            try:
+                win32gui.EndPaint(hwnd, ps)
+            except Exception:
+                pass
         return 0
 
     def _draw_content(self, memdc) -> None:
@@ -1194,10 +1229,13 @@ class FloatingLog:
             pass
 
     def _invalidate(self) -> None:
+        # 只 InvalidateRect，**不要** UpdateWindow：push() 是从兑换线程/F10 热键
+        # 线程调进来的，UpdateWindow 会跨线程同步等待 UI 线程画完；UI 线程一旦
+        # 卡在右键菜单或绘制异常上，兑换线程和热键线程会一起被拖死 ——
+        # 表现为「任务卡住而且停不下来」。InvalidateRect 是异步的，安全。
         if self.hwnd:
             try:
                 win32gui.InvalidateRect(self.hwnd, None, False)
-                win32gui.UpdateWindow(self.hwnd)
             except Exception:
                 pass
 
@@ -1269,6 +1307,10 @@ class FloatingLog:
                 win32gui.PostMessage(self.hwnd, win32con.WM_CLOSE, 0, 0)
             except Exception:
                 pass
+        else:
+            # 窗口压根没开成：把线程引用清掉，否则 start() 会一直认为
+            # 「已经启动过」而直接返回，再也开不出悬浮窗。
+            self._thread = None
 
     @property
     def visible(self) -> bool:

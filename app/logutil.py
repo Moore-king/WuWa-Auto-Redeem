@@ -36,6 +36,8 @@ class RotatingLog:
         # 日志文件能不能写：放在 Program Files 这类受保护目录时会 False。
         # 不能写也**绝不能**让程序起不来 —— 主流程会检查这个标志并弹窗提示。
         self.ok = False
+        self._rotate_failed = False
+        self._writes_since_fail = 0
         self._open()
 
     # ---------- 内部 ----------
@@ -54,6 +56,7 @@ class RotatingLog:
             self._fp.close()
         except Exception:
             pass
+        rotated = False
         for i in range(self.backups, 0, -1):
             src = self.path if i == 1 else self.path.with_name(f"{self.path.name}.{i - 1}")
             dst = self.path.with_name(f"{self.path.name}.{i}")
@@ -63,9 +66,14 @@ class RotatingLog:
                 if dst.exists():
                     dst.unlink()
                 src.rename(dst)
+                rotated = True
             except OSError:
                 pass
         self._open()
+        # 轮转失败（文件被编辑器/杀毒软件占用）时 _open() 会重开同一个大文件，
+        # 于是每次写入都重试一次轮转、每次都失败，app.log 就无限涨下去。
+        # 记一个标记，让 write() 在轮转恢复之前不再反复尝试。
+        self._rotate_failed = not rotated
 
     def size(self) -> int:
         try:
@@ -85,7 +93,13 @@ class RotatingLog:
                 incoming = len(s.encode(self.encoding, "replace"))
                 # 先把这一笔算进去：否则单份文件会超上限「一整个写块」
                 if size > 0 and size + incoming > self.max_bytes:
-                    self._rotate()
+                    # 上次轮转失败就先不重试（每写一行都重试一次既慢又没用），
+                    # 改成每 200 次写再试一次，文件被释放后能自动恢复轮转。
+                    if not self._rotate_failed or self._writes_since_fail >= 200:
+                        self._rotate()
+                        self._writes_since_fail = 0
+                    else:
+                        self._writes_since_fail += 1
             except Exception:
                 pass
             try:

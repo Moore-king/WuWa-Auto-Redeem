@@ -41,6 +41,8 @@ body{
 .nav-item.active .ico{color:var(--accent);text-shadow:0 0 10px rgba(79,209,197,.6)}
 .sidebar-foot{display:flex;align-items:center;gap:8px;color:var(--muted);font-size:12px;padding:10px 8px}
 .dot{width:8px;height:8px;border-radius:50%;background:var(--ok);box-shadow:0 0 8px var(--ok);animation:pulse 2.2s ease-in-out infinite}
+/* 服务断开时的红点：不再呼吸闪烁，提示「有问题」 */
+.dot.offline{background:#f87171;box-shadow:0 0 8px #f87171;animation:none}
 @keyframes pulse{0%,100%{opacity:1;transform:scale(1)}50%{opacity:.45;transform:scale(.82)}}
 .sidebar-foot .ver{margin-left:auto;color:#54637d;font-size:11px;letter-spacing:.5px}
 
@@ -327,7 +329,8 @@ input:focus-visible,select:focus-visible,summary:focus-visible{
 .log-line.log-error{border-left-color:var(--err)}
 .log-line.log-info{border-left-color:#2f4a72}
 .log-time{color:#556b8a;flex-shrink:0}
-.log-text{word-break:break-all}
+/* 保留换行：任务异常时后端会推整段堆栈，以前被压成一行、路径还被 break-all 切断 */
+.log-text{word-break:break-word;white-space:pre-wrap}
 .log-info .log-text{color:#b9c9e0}
 .log-ok .log-text{color:var(--ok)}
 .log-warn .log-text{color:var(--warn)}
@@ -1103,4 +1106,12 @@ html[data-theme="light"] .pd-tag.pd-expired{background:rgba(224,166,60,.12);colo
 html[data-theme="light"] .used-tag.ut-expired{background:rgba(224,166,60,.12);color:#8f5c07}
 html[data-theme="light"] .used-tag.ut-invalid{background:rgba(192,57,43,.10);color:#b3362b}
 html[data-theme="light"] .used-tag.ut-typeused{background:rgba(124,92,191,.10);color:#5b3fa0}
+/* 浅色下 success / used 也要压暗：默认的 #5ee6b0 / #7dd3fc 是给深色底用的，
+   放浅底上对比度只有 1.5:1，几乎看不清。 */
+html[data-theme="light"] .used-tag.ut-success{background:rgba(26,160,110,.12);color:#0f7a52}
+html[data-theme="light"] .used-tag.ut-used{background:rgba(20,120,200,.10);color:#0b5c96}
 html[data-theme="light"] .btn-mini:hover{background:var(--hover)}
+
+/* 关于卡正文区与分隔点（index.html 里用了这两个类，之前 CSS 里没有规则） */
+.ah-body{flex:1;min-width:0}
+.ah-dot{opacity:.5;margin:0 6px}

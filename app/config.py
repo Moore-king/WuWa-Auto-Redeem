@@ -123,7 +123,47 @@ def _render_with_comments(data: dict, template: str) -> str:
             stack = stack + [key]
         else:
             out.append(f"{indent}{key}: {_scalar(node)}{comment}")
+    # 模板里没有、但 data 里存在的键（用户手改过 yaml，或旧版本留下的键）
+    # 必须补到末尾 —— 否则 save() 的 round-trip 校验会失败，
+    # 退回到 safe_dump，把整份配置的中文注释全部冲掉。
+    known = _known_paths(template)
+    extra = _collect_extra(data, known)
+    if extra:
+        out.append("")
+        out.append("# ---- 以下为模板之外的自定义键（自动保留）----")
+        for path, val in extra:
+            out.append(f"{path}: {_scalar(val)}")
     return "\n".join(out).rstrip() + "\n"
+
+
+def _known_paths(template: str) -> set:
+    """模板里出现过的点号路径集合，如 {"ui.theme", "redeem.daily_limit"}。"""
+    known: set = set()
+    stack: list[str] = []
+    for line in template.splitlines():
+        m = re.match(r"^(\s*)([A-Za-z_][\w-]*)\s*:", line)
+        if not m:
+            continue
+        indent, key = m.groups()
+        stack = stack[:len(indent) // 2]
+        parts = stack + [key]
+        known.add(".".join(parts))
+        # 只有后面还有更深缩进的键时它才算父节点，这里统一压栈，
+        # 多余的路径在 _collect_extra 里按实际数据存在性过滤。
+        stack = parts
+    return known
+
+
+def _collect_extra(data: dict, known: set, prefix: str = "") -> list:
+    """列出 data 里存在、但模板里没有的叶子键（点号路径 + 值）。"""
+    out: list = []
+    for k, v in (data or {}).items():
+        path = f"{prefix}{k}"
+        if isinstance(v, dict):
+            out.extend(_collect_extra(v, known, prefix=path + "."))
+        elif path not in known:
+            out.append((path, v))
+    return out
 
 
 def ensure_config_file(path: Path = CONFIG_PATH) -> bool:
@@ -178,23 +218,34 @@ class Config:
         with self._lock:
             self.path.parent.mkdir(parents=True, exist_ok=True)
             data = copy.deepcopy(self.data)
-        text: str | None = None
-        try:
-            src = default_config_path()
-            if src is not None and src.exists():
-                rendered = _render_with_comments(
-                    data, src.read_text(encoding="utf-8"))
-                # 校验：渲染出来的文件必须能还原出**完全相同**的数据。
-                # 加了新配置项 / 模板格式变化时宁可退回无注释的 safe_dump，
-                # 也绝不能把用户的设置写丢。
-                if yaml.safe_load(rendered) == data:
-                    text = rendered
-        except Exception:
-            text = None
-        if text is None:
-            text = yaml.safe_dump(data, allow_unicode=True, sort_keys=False)
-        with open(self.path, "w", encoding="utf-8") as f:
-            f.write(text)
+            text: str | None = None
+            try:
+                src = default_config_path()
+                if src is not None and src.exists():
+                    rendered = _render_with_comments(
+                        data, src.read_text(encoding="utf-8"))
+                    # 校验：渲染出来的文件必须能还原出**完全相同**的数据。
+                    # 加了新配置项 / 模板格式变化时宁可退回无注释的 safe_dump，
+                    # 也绝不能把用户的设置写丢。
+                    if yaml.safe_load(rendered) == data:
+                        text = rendered
+            except Exception:
+                text = None
+            if text is None:
+                text = yaml.safe_dump(data, allow_unicode=True, sort_keys=False)
+            # 全程持锁 + 先写临时文件再 replace：以前是放掉锁之后才 open(...,"w")，
+            # 两个并发保存会互相截断，load() 读到半截文件会静默回退到默认值。
+            tmp = self.path.with_suffix(self.path.suffix + ".tmp")
+            try:
+                tmp.write_text(text, encoding="utf-8")
+                tmp.replace(self.path)
+            except Exception:
+                try:
+                    if tmp.exists():
+                        tmp.unlink()
+                except Exception:
+                    pass
+                raise
 
     def get(self, key: str, default=None):
         """支持点号路径，如 get('redeem.delay_after_click')。"""

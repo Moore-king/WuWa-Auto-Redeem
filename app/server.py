@@ -32,6 +32,7 @@ try:  # 悬浮日志窗依赖 pywin32，缺了就降级（不影响主功能）
 except Exception:  # pragma: no cover
     FloatingLog = None
 
+from .core import _LazyDir
 from .paths import ROOT, capture_out_dir, gui_dir, templates_dir
 from .version import (
     APP_NAME, APP_SUBTITLE, AUTHOR, CONTACT_QQ, COPYRIGHT_YEAR,
@@ -40,7 +41,7 @@ from .version import (
 
 GUI_DIR = gui_dir()
 CAPTURE_DIR = capture_out_dir()    # 可写：截图落盘
-TEMPLATE_DIR = templates_dir()      # 只读：模板（可能是打包内置的那份）
+TEMPLATE_DIR = _LazyDir()          # 只读：模板（可能是打包内置的那份）
 
 MAX_LOG = 400
 
@@ -279,7 +280,9 @@ class AppState:
             items = [x for x in self.logs if int(x["id"]) > since]
             return {
                 "state": self.redeemer.state.value,
-                "running": self.redeemer.is_running(),
+                # 用 is_busy（含 STOPPING）：停止中也要让界面显示忙、按钮禁用，
+                # 否则用户能再点一次「立即兑换」而起第二个线程。
+                "running": self.redeemer.is_busy(),
                 "logs": items,
                 "stats": {k: self.session[k] for k in ("success", "failed", "skipped")},
                 "pending": self.session["pending"],
@@ -329,7 +332,11 @@ class AppState:
         }
 
     def start(self) -> bool:
-        if self.redeemer.is_running():
+        # 互斥要覆盖 STOPPING：点了停止后线程还要收尾（关弹窗、领奖最多十几秒），
+        # 这期间再启动就会出现两个线程同时抢剪贴板、同时点游戏弹窗。
+        # 另外还要看上一个 worker 线程是否真的退出了（状态可能被旧线程写回 IDLE）。
+        if self.redeemer.is_busy() or (
+                self._worker is not None and self._worker.is_alive()):
             return False
         if self.session["pending"] == 0:
             # 兼容直接调 /api/start 的情况：按当前待兑换数初始化
@@ -355,7 +362,6 @@ class AppState:
     def stop(self) -> None:
         self.finish_batch()  # 取消后待兑换立刻归零
         self.redeemer.stop()
-
 
 state = AppState()
 
@@ -389,14 +395,18 @@ def open_logs_dir() -> tuple:
 
 # ---------------------------------------------------------------- 检查更新
 def _ver_tuple(text: str) -> tuple:
-    """"v0.6.0" / "0.6" → (0, 6, 0)，用于比较大小。解析不出的段按 0 算。"""
+    """"v0.6.0" / "0.6" → (0, 6, 0)，用于比较大小。解析不出的段按 0 算。
+
+    不再截断到前 3 段：以前 `v0.11.1.1` 和 `0.11.1` 会被判成相等，
+    第四段的新版本就漏报了。补齐到 4 段再比。
+    """
     nums = []
     for part in str(text or "").lstrip("vV").replace("-", ".").split("."):
         digits = "".join(ch for ch in part if ch.isdigit())
         nums.append(int(digits) if digits else 0)
-    while len(nums) < 3:
+    while len(nums) < 4:
         nums.append(0)
-    return tuple(nums[:3])
+    return tuple(nums[:4])
 
 
 def check_update() -> Dict[str, Any]:
@@ -428,8 +438,24 @@ def check_update() -> Dict[str, Any]:
             "error": str(e)[:120],
         }
 
-    tag = str(data.get("tag_name") or "").strip().lstrip("vV")
-    url = str(data.get("html_url") or GITHUB_URL)
+    # 下面这段以前在 try 之外：代理/门户返回 JSON 数组或字符串时
+    # data.get 会抛 AttributeError 逃出 check_update，而 do_GET 又没有兜底，
+    # 连接直接被重置 —— 界面只会显示「检查更新失败：服务无响应」。
+    try:
+        if not isinstance(data, dict):
+            raise ValueError("GitHub 返回的不是对象")
+        tag = str(data.get("tag_name") or "").strip().lstrip("vV")
+        url = str(data.get("html_url") or GITHUB_URL)
+    except Exception as e:
+        return {
+            "ok": False,
+            "current": current,
+            "latest": None,
+            "has_update": False,
+            "url": GITHUB_URL,
+            "message": "GitHub 返回的数据格式异常，稍后再试",
+            "error": str(e)[:120],
+        }
     if not tag:
         return {
             "ok": False,
@@ -438,6 +464,17 @@ def check_update() -> Dict[str, Any]:
             "has_update": False,
             "url": GITHUB_URL,
             "message": "最新 Release 没有版本号，无法比较",
+        }
+    # 预发布版（rc/beta/alpha）不当作「有更新」推送，否则正式版用户会被
+    # 提示去下测试版。
+    if re.search(r"[-+](rc|beta|alpha|preview|dev)\d*$", tag, re.I):
+        return {
+            "ok": True,
+            "current": current,
+            "latest": f"v{tag}",
+            "has_update": False,
+            "url": url,
+            "message": f"最新是测试版 v{tag}，当前 v{current} 已是正式版",
         }
     has = _ver_tuple(tag) > _ver_tuple(current)
     return {
@@ -449,6 +486,84 @@ def check_update() -> Dict[str, Any]:
         "message": (f"发现新版本 v{tag}（当前 v{current}）" if has
                     else f"已是最新版本 v{current}"),
     }
+
+
+# 数值配置项的合法范围（闭区间）。以前 /api/config 完全不校验，
+# 设置页把输入框清空会得到 Number("")=0：ui.port=0 会让服务绑随机端口
+# 而 main.py 仍用 0 拼 URL，界面直接打不开；NaN 更会让 serve() 线程静默死掉。
+_NUM_RANGES: Dict[str, tuple] = {
+    "ui.port": (1, 65535),
+    "redeem.delay_after_click": (0.0, 30.0),
+    "redeem.delay_after_input": (0.0, 30.0),
+    "redeem.per_code_timeout": (1.0, 300.0),
+    "redeem.interval_between_codes": (0.0, 600.0),
+    "redeem.daily_limit": (0, 9999),
+    "redeem.scroll_down_steps": (0, 60),
+    "redeem.recognition_threshold": (0.0, 1.0),
+    "redeem.confirm_frames": (1, 10),
+    "redeem.claim_wait_timeout": (0.0, 300.0),
+    "redeem.claim_settle_delay": (0.0, 120.0),
+    "storage.keep_result_shots": (0, 100000),
+}
+
+# 枚举项的合法取值
+_ENUMS: Dict[str, tuple] = {
+    "redeem.server": ("cn", "global"),
+    "ui.theme": ("light", "dark"),
+    "ui.close_action": ("quit", "tray"),
+}
+
+
+def _sanitize_config(body: Dict[str, Any]):
+    """校验并规整设置页提交的键值。
+
+    返回 (ok, message, applied)。只接受 DEFAULTS 里已知的键，
+    未知键直接丢弃（避免把垃圾写进 config.yaml 触发注释丢失）。
+    """
+    from .config import DEFAULTS as _DEF
+
+    applied: Dict[str, Any] = {}
+    for key, raw in (body or {}).items():
+        # 只认已知键
+        node: Any = _DEF
+        ok_key = True
+        for part in str(key).split("."):
+            if isinstance(node, dict) and part in node:
+                node = node[part]
+            else:
+                ok_key = False
+                break
+        if not ok_key:
+            continue
+
+        # 布尔
+        if isinstance(node, bool):
+            applied[key] = bool(raw)
+            continue
+        # 数值：先做类型与范围校验
+        if isinstance(node, (int, float)) and not isinstance(node, bool):
+            try:
+                val = float(raw)
+            except (TypeError, ValueError):
+                return False, f"{key} 不是有效数字", {}
+            if val != val or val in (float("inf"), float("-inf")):
+                return False, f"{key} 不是有效数字", {}
+            lo, hi = _NUM_RANGES.get(key, (None, None))
+            if lo is not None and not (lo <= val <= hi):
+                return False, f"{key} 必须在 {lo} ~ {hi} 之间", {}
+            applied[key] = int(val) if isinstance(node, int) else val
+            continue
+        # 枚举
+        if key in _ENUMS:
+            sval = str(raw)
+            if sval not in _ENUMS[key]:
+                return False, f"{key} 取值无效", {}
+            applied[key] = sval
+            continue
+        # 字符串
+        applied[key] = str(raw)
+
+    return True, "", applied
 
 
 def _acc_id() -> str:
@@ -560,6 +675,21 @@ class APIHandler(SimpleHTTPRequestHandler):
         self.wfile.write(data)
 
     def do_GET(self):
+        # 整体兜底：以前 do_GET 全程没有 try/except，任何一个分支抛异常
+        # （比如更新检查拿到非预期的 JSON 结构）都会让连接被重置，
+        # 界面只能显示「服务无响应」，根本猜不到是哪条接口坏了。
+        try:
+            self._do_GET()
+        except (BrokenPipeError, ConnectionResetError):
+            pass
+        except Exception:
+            try:
+                self._json({"ok": False, "message": "服务端处理请求时出错"},
+                           code=500)
+            except Exception:
+                pass
+
+    def _do_GET(self):
         parsed = urlparse(self.path)
         path = parsed.path
         # 首页单独处理：要按配置注入主题（见 _serve_index 的说明）
@@ -610,7 +740,10 @@ class APIHandler(SimpleHTTPRequestHandler):
             return
         if path == "/api/state":
             qs = parse_qs(parsed.query)
-            since = int(qs.get("since", ["0"])[0])
+            try:
+                since = int(qs.get("since", ["0"])[0])
+            except (TypeError, ValueError):
+                since = 0
             self._json(state.log_snapshot(since))
             return
         if path == "/api/config":
@@ -647,14 +780,50 @@ class APIHandler(SimpleHTTPRequestHandler):
         return super().do_GET()
 
     # ---------- POST ----------
+    def _same_origin(self) -> bool:
+        """校验请求确实来自本机界面，而不是别的网页。
+
+        为什么必须做：/api/codes/clear、/api/stop、/api/daily/reset 这些接口
+        **不需要请求体**，浏览器里一个跨站 <form method=post> 就能触发
+        （简单请求不触发 CORS 预检），等于任何网页都能清空用户的码库。
+        """
+        host = str(self.headers.get("Host") or "")
+        # Host 必须是本机回环地址（防止 DNS rebinding 把域名指到 127.0.0.1）
+        if not host.lower().startswith(("127.0.0.1", "localhost", "[::1]")):
+            return False
+        origin = str(self.headers.get("Origin") or "")
+        if origin:
+            # 带 Origin 时必须与 Host 同源
+            try:
+                o = urlparse(origin)
+                if o.hostname not in ("127.0.0.1", "localhost", "::1"):
+                    return False
+                if o.port is not None and f":{o.port}" not in host:
+                    return False
+            except Exception:
+                return False
+        # 现代浏览器跨站请求会带 Sec-Fetch-Site，直接据此拒绝
+        site = str(self.headers.get("Sec-Fetch-Site") or "").lower()
+        if site and site not in ("same-origin", "none"):
+            return False
+        return True
+
     def do_POST(self):
         parsed = urlparse(self.path)
         path = parsed.path
-        length = int(self.headers.get("Content-Length", 0))
-        raw = self.rfile.read(length) if length else b"{}"
+        if not self._same_origin():
+            self._json({"ok": False, "message": "拒绝跨站请求"}, status=403)
+            return
+        try:
+            length = int(self.headers.get("Content-Length", 0) or 0)
+        except (TypeError, ValueError):
+            length = 0
+        raw = self.rfile.read(length) if length > 0 else b"{}"
         try:
             body = json.loads(raw.decode("utf-8")) if raw else {}
         except Exception:
+            body = {}
+        if not isinstance(body, dict):
             body = {}
 
         try:
@@ -750,7 +919,11 @@ class APIHandler(SimpleHTTPRequestHandler):
                 self._json({"ok": True, "visible": visible,
                             "available": state._float_ok})
             elif path == "/api/config":
-                config.update_many(body)
+                ok, msg, applied = _sanitize_config(body)
+                if not ok:
+                    self._json({"ok": False, "message": msg}, code=400)
+                    return
+                config.update_many(applied)
                 self._json({"ok": True, "config": config.all()})
             elif path == "/api/config/reset":
                 # 一键恢复默认值：只重置前端指定的 key（设置页里那些），
@@ -908,12 +1081,16 @@ class APIHandler(SimpleHTTPRequestHandler):
             self._json({"ok": False, "error": str(e)}, 500)
 
     def _json(self, obj: Any, code: int = 200):
-        data = json.dumps(obj, ensure_ascii=False).encode("utf-8")
-        self.send_response(code)
-        self.send_header("Content-Type", "application/json; charset=utf-8")
-        self.send_header("Content-Length", str(len(data)))
-        self.end_headers()
-        self.wfile.write(data)
+        try:
+            data = json.dumps(obj, ensure_ascii=False).encode("utf-8")
+            self.send_response(code)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+        except (BrokenPipeError, ConnectionResetError):
+            # 客户端提前断开（刷新页面/关窗口）不算错误，否则日志会被刷屏
+            pass
 
 
 def serve():

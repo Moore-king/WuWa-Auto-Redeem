@@ -136,25 +136,68 @@ class CodeBook:
                     raw = json.loads(self.codes_path.read_text(encoding="utf-8"))
                     self.codes = [self._normalize(x) for x in raw]
                 except Exception:
+                    # 读坏了不能静默清空：下一次 add/merge 就会把空列表写回去，
+                    # 用户所有待兑换码凭空消失。先留备份。
+                    self._backup_corrupt(self.codes_path)
                     self.codes = []
             if self.used_path.exists():
                 try:
                     raw = json.loads(self.used_path.read_text(encoding="utf-8"))
                     self.used = [self._normalize_used(x) for x in raw]
                 except Exception:
+                    self._backup_corrupt(self.used_path)
                     self.used = []
 
+    @staticmethod
+    def _backup_corrupt(path) -> None:
+        """把读坏的 json 挪成 .corrupt 备份，避免被下一次写入直接覆盖。"""
+        try:
+            if not path.exists():
+                return
+            bak = path.with_suffix(path.suffix + ".corrupt")
+            if not bak.exists():
+                path.replace(bak)
+            else:
+                path.replace(path.with_suffix(path.suffix + ".corrupt2"))
+        except Exception:
+            pass
+
+    @staticmethod
+    def _atomic_write(path, obj) -> None:
+        """先写临时文件再 replace：写一半崩溃/断电也不会留下损坏的 json。
+
+        以前直接 write_text 覆盖原文件，写到一半崩了文件就是坏的，
+        而 _load() 读坏会静默清空 —— 等于所有兑换码和已用记录一起消失。
+        """
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_suffix(path.suffix + ".tmp")
+        tmp.write_text(json.dumps(obj, ensure_ascii=False, indent=2),
+                       encoding="utf-8")
+        tmp.replace(path)
+
     def _save_codes(self) -> None:
-        self.codes_path.parent.mkdir(parents=True, exist_ok=True)
-        self.codes_path.write_text(
-            json.dumps(self.codes, ensure_ascii=False, indent=2), encoding="utf-8"
-        )
+        try:
+            self._atomic_write(self.codes_path, self.codes)
+        except Exception as e:
+            # 落盘失败不能让任务崩：以前 OSError 会从 record() 一路冒到 run()，
+            # 已经兑换成功的码变成「任务异常」且没落盘。内存态仍然可用。
+            try:
+                import logging
+                logging.getLogger("wuwa").error(
+                    "码库写入失败（%s）：%s", self.codes_path, e)
+            except Exception:
+                pass
 
     def _save_used(self) -> None:
-        self.used_path.parent.mkdir(parents=True, exist_ok=True)
-        self.used_path.write_text(
-            json.dumps(self.used, ensure_ascii=False, indent=2), encoding="utf-8"
-        )
+        try:
+            self._atomic_write(self.used_path, self.used)
+        except Exception as e:
+            try:
+                import logging
+                logging.getLogger("wuwa").error(
+                    "已用记录写入失败（%s）：%s", self.used_path, e)
+            except Exception:
+                pass
 
     @staticmethod
     def _normalize(item: Any) -> Dict[str, Any]:
@@ -277,11 +320,17 @@ class CodeBook:
             return added
 
     def remove(self, code: str) -> bool:
+        # 大小写不敏感：add / merge / is_used 都不区分大小写，
+        # 以前这里区分，导致粘贴进来的小写码删不掉却还是写了文件。
+        want = str(code or "").strip().lower()
         with self._lock:
             before = len(self.codes)
-            self.codes = [c for c in self.codes if c["code"] != code]
-            self._save_codes()
-            return len(self.codes) != before
+            self.codes = [c for c in self.codes
+                          if str(c.get("code") or "").strip().lower() != want]
+            changed = len(self.codes) != before
+            if changed:
+                self._save_codes()
+            return changed
 
     def purge_processed(self, account: str | None = None) -> int:
         """把**本账号已经出过结果**的码从待兑换库里清掉，返回清理了几条。
@@ -466,7 +515,10 @@ class CodeBook:
         try:
             exp = datetime.fromisoformat(expires_at)
             if exp.tzinfo is None:
-                exp = exp.replace(tzinfo=timezone.utc)
+                # 没带时区的时间按**本机时区**理解：用户填「2026-12-10 23:59」
+                # 想的是自己这边的时间。以前一律当 UTC，会晚 8 小时才判过期，
+                # 白白多占一天额度。
+                exp = exp.astimezone()
             return exp < datetime.now(timezone.utc)
         except Exception:
             return False

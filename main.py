@@ -483,7 +483,10 @@ def _kill_tree(pid: int) -> None:
             ["tasklist", "/FI", f"PID eq {int(pid)}", "/NH", "/FO", "CSV"],
             capture_output=True, creationflags=flags, timeout=5,
         ).stdout.decode("mbcs", "ignore").lower()
-        if "msedge.exe" not in out:
+        # 以前只认 msedge.exe：只装 Chrome 的机器上 _browser_candidates()
+        # 会选 chrome.exe，结果退出后整棵 Chrome 进程树全部残留，
+        # 继续占着 .browser-profile（目录删不掉、下次启动还可能复用旧 profile）。
+        if not any(n in out for n in ("msedge.exe", "chrome.exe")):
             return
         subprocess.run(
             ["taskkill", "/F", "/T", "/PID", str(int(pid))],
@@ -495,7 +498,27 @@ def _kill_tree(pid: int) -> None:
 
 
 def _shutdown(reason: str = "退出"):
-    """彻底关闭：浏览器窗口 -> 托盘图标 -> 控制台进程。"""
+    """彻底关闭：先让任务收尾 -> 浏览器窗口 -> 托盘图标 -> 控制台进程。
+
+    以前直接 os._exit(0)，任务进行中退出时会跳过所有清理：
+      - 剪贴板停在兑换码上，用户原来复制的内容丢了；
+      - 悬浮窗位置/大小没保存，下次打开回到默认位置；
+      - 游戏里的兑换弹窗还开着。
+    """
+    # 1) 让兑换任务先停并收尾（还原剪贴板、关游戏弹窗），最多等 5 秒
+    try:
+        from app.server import state as _state
+        _state.stop()
+        worker = getattr(_state, "_worker", None)
+        if worker is not None and worker.is_alive():
+            worker.join(timeout=5.0)
+        # 2) 悬浮窗保存位置并关闭
+        fl = getattr(_state, "_float", None)
+        if fl is not None:
+            fl.close()
+    except Exception:
+        pass
+
     for proc in _browser_procs:
         try:
             # 不看 proc.poll()：Edge 有时把实际渲染进程交给另一个 PID，
@@ -654,6 +677,14 @@ def main():
             if action != "tray" and _window_ever_opened and not _is_hwnd_alive(_app_hwnd):
                 print("检测到界面窗口已关闭，退出程序", flush=True)
                 exit_reason = "（窗口关闭）"
+                break
+            # 兜底：窗口压根没开成（浏览器没找到/4.5 秒内没等到窗口），
+            # 而托盘也创建失败 —— 这时用户既看不到窗口也点不到托盘，
+            # 进程会一直挂着只能任务管理器杀。没有可见入口就直接退出。
+            if not _window_ever_opened and icon is None:
+                print("[WARN] 界面窗口和托盘都没开成，用户没有任何可操作的入口，"
+                      "程序自动退出（请检查浏览器是否安装、目录是否可写）", flush=True)
+                exit_reason = "（无可用界面）"
                 break
             EXIT_EVENT.wait(0.5)
     except KeyboardInterrupt:

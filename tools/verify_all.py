@@ -576,6 +576,74 @@ def check_engineering() -> None:
         ok("用户可见提示不再让 exe 用户去找发布包里没有的 bat")
     else:
         bad("bat 提示仍可能误导 exe 用户：" + "；".join(stale))
+    # ---------- 本轮新增回归（2026-12-09 终检）----------
+    # 1) 撞墙时当前码也算「剩余」：它没被标记已用，仍留在待兑换库，
+    #    以前有人（含 AI 审查）误以为多报 1 而改成 -1，结果明天不会重试它。
+    core_src2 = (ROOT / "app" / "core.py").read_text(encoding="utf-8")
+    if "remaining = len(pending) - idx" in core_src2 and "- idx - 1" not in core_src2:
+        ok("撞墙时当前码计入剩余（它未被标记已用，仍在待兑换库）")
+    else:
+        bad("撞墙剩余码数计算被改错（当前码必须计入剩余）")
+
+    # 2) POST 必须校验同源，否则任意网页都能清空用户码库
+    if "def _same_origin" in srv_src and "_same_origin()" in srv_src:
+        ok("POST 有同源校验（防止跨站请求清空码库）")
+    else:
+        bad("POST 缺少同源校验，跨站网页可清空码库")
+
+    # 3) 停止中不允许再次启动（否则双线程同时操作游戏窗口）
+    if "def is_busy" in core_src2 and "is_busy()" in srv_src:
+        ok("停止中禁止再次启动（避免双线程抢剪贴板/点弹窗）")
+    else:
+        bad("停止中仍可再次启动，会出现双线程同时操作游戏")
+
+    # 4) 悬浮窗绘制必须走 BeginPaint/EndPaint，否则 CPU 空转
+    fl_src = (ROOT / "app" / "floatlog.py").read_text(encoding="utf-8")
+    if "BeginPaint" in fl_src and "EndPaint" in fl_src:
+        ok("悬浮窗绘制走 BeginPaint/EndPaint（不会 CPU 空转）")
+    else:
+        bad("悬浮窗绘制未校验更新区域，开着就烧 CPU")
+
+    # 5) 码库/账号写入必须原子，且读坏要留备份
+    codes_src = (ROOT / "app" / "codes.py").read_text(encoding="utf-8")
+    acc_src = (ROOT / "app" / "accounts.py").read_text(encoding="utf-8")
+    if ("_atomic_write" in codes_src and "_backup_corrupt" in codes_src
+            and "_backup_corrupt" in acc_src):
+        ok("码库/账号写入原子且读坏留备份（不会一次崩溃丢光记录）")
+    else:
+        bad("码库/账号写入非原子或读坏不备份，可能丢光兑换记录")
+
+    # 6) 日切点固定 UTC+8，不受本机时区影响
+    daily_src = (ROOT / "app" / "daily.py").read_text(encoding="utf-8")
+    if "SERVER_TZ" in daily_src and "def server_now" in daily_src:
+        ok("服务器日切点固定 UTC+8（不受本机时区/改时间影响）")
+    else:
+        bad("日切点仍用本机时间，时区变化会导致额度算错")
+
+    # 7) 配置写入有类型与范围校验（端口填 0 会让界面打不开）
+    if "_sanitize_config" in srv_src and "ui.port" in srv_src:
+        ok("配置写入有类型与范围校验（端口/阈值不会被写坏）")
+    else:
+        bad("配置写入缺少校验，端口填 0 会导致界面打不开")
+
+    # 8) 成功弹窗不能盲点坐标（弹窗已消失时会点在游戏世界里）
+    if "click_relative(1261, 677)" not in core_src2:
+        ok("成功弹窗不再盲点坐标（改用 ESC 兜底）")
+    else:
+        bad("成功弹窗仍存在盲点坐标，可能误点游戏世界")
+
+    # 9) 无结果模板时不能凭「弹窗关了」记成功
+    if 'codebook.record(code, "success"' not in core_src2.split("if not available:")[1][:600]:
+        ok("无结果模板时不误记成功（码保留在待兑换库）")
+    else:
+        bad("无结果模板时仍会把关闭弹窗误记为成功")
+
+    # 10) 模板目录惰性求值（用户替换模板立即生效，不用重启）
+    if "class _LazyDir" in core_src2 and "_LazyDir()" in core_src2:
+        ok("模板目录惰性求值（替换模板立即生效）")
+    else:
+        bad("模板目录在 import 期冻结，替换模板必须重启才生效")
+
     if '"result_confirm"' in js_src:
         ok("模板引导页列出全部 19 张模板（含 result_confirm 兼容名）")
     else:

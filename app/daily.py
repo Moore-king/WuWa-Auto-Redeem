@@ -36,7 +36,7 @@ from __future__ import annotations
 
 import json
 import threading
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Dict, List, Optional
 
@@ -46,6 +46,16 @@ USAGE_PATH = ROOT / "data" / "daily_usage.json"
 # 服务器日切点（小时）—— 与 app/blocked.py 的 RESET_HOUR 保持一致
 RESET_HOUR = 4
 
+# 游戏服务器固定按 UTC+8（日切点 04:00）。以前用 datetime.now() 取本机时间，
+# 用户机器时区不是 UTC+8（或手动改过系统时间）时，「今日额度」会提前或延后
+# 清零，撞墙提示也会在错误的时间消失。统一固定到 UTC+8 计算。
+SERVER_TZ = timezone(timedelta(hours=8))
+
+
+def server_now() -> datetime:
+    """当前**服务器**时间（固定 UTC+8，不受本机时区影响）。"""
+    return datetime.now(SERVER_TZ).replace(tzinfo=None)
+
 
 def server_day(moment: Optional[datetime] = None) -> str:
     """返回某一时刻所属的**服务器日**的日期字符串。
@@ -54,7 +64,7 @@ def server_day(moment: Optional[datetime] = None) -> str:
       - 04:00 ~ 23:59  → 当天
       - 00:00 ~ 03:59  → **前一天**（还没到日切点，仍算昨天的额度）
     """
-    m = moment or datetime.now()
+    m = moment or server_now()
     if m.hour < RESET_HOUR:
         m = m - timedelta(days=1)
     return m.strftime("%Y-%m-%d")
@@ -62,7 +72,7 @@ def server_day(moment: Optional[datetime] = None) -> str:
 
 def next_reset_at(moment: Optional[datetime] = None) -> datetime:
     """给定时刻，返回它之后的第一个 04:00（服务器日切点）。"""
-    m = moment or datetime.now()
+    m = moment or server_now()
     candidate = m.replace(hour=RESET_HOUR, minute=0, second=0, microsecond=0)
     if candidate <= m:
         candidate += timedelta(days=1)
@@ -173,7 +183,7 @@ class DailyLimiter:
 
     def prune(self, keep_days: int = 7) -> None:
         """删掉太老的服务器日记录（数据文件别无限膨胀）。"""
-        cutoff = (datetime.now() - timedelta(days=max(1, keep_days))).strftime("%Y-%m-%d")
+        cutoff = (server_now() - timedelta(days=max(1, keep_days))).strftime("%Y-%m-%d")
         with self._lock:
             old = [k for k in self._data if k < cutoff]
             if old:

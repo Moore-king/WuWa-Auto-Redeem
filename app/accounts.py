@@ -56,6 +56,9 @@ class Accounts:
                     self.list = [self._normalize(x) for x in (raw.get("list") or [])]
                     self.current = str(raw.get("current") or "")
                 except Exception:
+                    # 读坏了不能直接当空：下面会新建默认账号并 _save() 覆盖，
+                    # 用户原来的账号列表就永久没了。先把坏文件留一份备份。
+                    self._backup_corrupt()
                     self.list, self.current = [], ""
             if not self.list:
                 acc = {
@@ -86,6 +89,20 @@ class Accounts:
             "note": str(x.get("note") or "")[:60],
             "created_at": str(x.get("created_at") or _now()),
         }
+
+    def _backup_corrupt(self) -> None:
+        """把读坏的 json 挪成 .corrupt 备份，避免被后续的 _save() 直接覆盖。"""
+        try:
+            if not self.path.exists():
+                return
+            bak = self.path.with_suffix(".json.corrupt")
+            # 已有旧备份就别再覆盖（第一次坏的那份才是最有价值的）
+            if not bak.exists():
+                self.path.replace(bak)
+            else:
+                self.path.replace(self.path.with_suffix(".json.corrupt2"))
+        except Exception:
+            pass
 
     def _save(self) -> None:
         try:
