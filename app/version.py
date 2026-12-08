@@ -88,7 +88,7 @@
             孤儿记录，显示成别的账号的记录）；删除前弹确认框，删完提示清掉几条
     0.9.4 = 修「删掉当前账号后码库没跟着切」：purge_account 会把 CodeBook 置为
             无有效账号（不写回已删文件），再由 switch_account 切到新的当前账号
-    0.10 = 设置页加「恢复默认」：一键把 14 个参数改回 config.DEFAULTS 里的出厂值
+    0.10 = 设置页加「恢复默认」：一键把设置页所有参数改回 config.DEFAULTS 里的出厂值
            （只重置设置页展示的项，账号/记录/窗口位置都不动），带确认框
     0.10.1 = 全量自检修 bug：
            1) 启动不加载账号 -> 侧边栏一直显示占位「默认账号」、已用列表不按账号过滤
@@ -110,12 +110,32 @@
             PYDIR 覆盖，换台机器也能跑）；data/used_codes.json 移出版本库（运行时数据）；
             每日上限默认改为 0（不限，一直试到撞墙）；修正文档里的旧说法（Tk 悬浮窗、
             已删掉的「后台操作模式」、等 30 秒、dist 产物名）
+    0.10.6 = 上传前第二轮全量复查（账号隔离相关为主）：
+           1) 启动清理 purge_processed 拿全量已用记录清当前账号码库，
+              A 号兑过的公共码会把 B 号刚粘贴的码静默删掉 -> 按账号严格过滤，
+              并给无账号标签的旧记录补一个归属（初始账号）
+           2) 「清空已用」清的是全部账号 -> 改为只清当前账号
+           3) 「恢复默认」只传了 14 个输入框 key，四个复选框永远漏掉 ->
+              改为从表单 DOM 收集全部 data-key
+           4) 「N 个已用」显示的是全部账号总数，列表却是当前账号 -> 同口径
+           5) 每日次数按码去重不分账号，两个号兑同一公共码只算 1 次 ->
+              去重键改为 (账号, 码)
+           6) 保存设置用 safe_dump 冲掉 config.yaml 的中文注释 ->
+              以默认配置为骨架回填当前值，并做解析校验兜底
+           7) /static/ 没拦 ../，本地服务能读项目任意文件 -> 只允许本目录 .png
+           8) QQ 号写死在 HTML/JS 四处 -> 收敛到 app/version.py 单一来源；
+              Edge 探测补 PATH 与用户级安装目录
+           9) 注释/文档纠错：is_used 注释与 SKIPPABLE_RESULTS 矛盾、
+              daily 还说「默认 15 是经验值」、过期码状态显示成「待兑换」、
+              switch_account 重复加载码库、删掉死接口 mark_used
+          10) .gitignore 改为整目录忽略 data/；CSS 删掉 5 段整段重复块与
+              已删品牌区的死样式
 等流程稳定、模板齐全、你自己用顺了，再提到 1.0 正式版。
 """
 from __future__ import annotations
 
 # 纯数字版本，给 exe 的 VERSIONINFO 用（不能带 "v"）
-VERSION = "0.10.5"
+VERSION = "0.10.6"
 # 带前缀的显示版本，给界面用
 VERSION_DISPLAY = f"v{VERSION}"
 # 软件全名
@@ -127,7 +147,7 @@ AUTHOR = "Moore-king"
 COPYRIGHT_YEAR = "2026"
 # 反馈联系方式（QQ）
 CONTACT_QQ = "2132661428"
-# GitHub 主页（还没注册账号，先占位；以后注册了把用户名换掉即可）
+# GitHub 项目主页（界面「项目主页」按钮、检查更新都指向这里）
 GITHUB_USER = "Moore-king"
 GITHUB_REPO = "WuWa-Auto-Redeem"
 GITHUB_URL = f"https://github.com/{GITHUB_USER}/{GITHUB_REPO}"

@@ -3,17 +3,15 @@ __pycache__/
 build/
 dist/
 logs/
-data/daily_usage.json
-data/floatlog_state.json
 .webview-data/
 .browser-profile/
+# 运行时数据：整个 data/ 都不进版本库。
+# 逐条列举会漏 —— blocked_state.json（撞墙后才生成）、*.tmp（原子写临时文件）、
+# 备份文件都是跑起来才出现的，一旦 git add -A 就会被传上去。
+# 整目录忽略最稳：clone 下来永远是干净的初始状态，程序会自动建目录。
+data/
+*.tmp
 assets/templates/_preview.png
-data/accounts.json
-data/accounts.json.bak-*
-data/used_codes.json
-data/used_codes.json.bak-*
-data/codes.*.json
-data/codes.json
 
 # AI 工作记忆（与软件无关，绝不外传）
 .workbuddy/

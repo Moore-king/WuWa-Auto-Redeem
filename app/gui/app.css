@@ -25,17 +25,6 @@ body{
   background:linear-gradient(180deg,transparent,rgba(79,209,197,.5),rgba(91,140,255,.35),transparent);
   pointer-events:none;
 }
-.brand{display:flex;align-items:center;gap:12px;padding:4px 8px 26px}
-.brand-logo{
-  width:42px;height:42px;border-radius:12px;flex-shrink:0;
-  background:linear-gradient(135deg,var(--accent),var(--primary));
-  display:grid;place-items:center;font-size:22px;font-weight:800;color:#06202a;
-  box-shadow:0 4px 18px rgba(79,209,197,.35),inset 0 1px 0 rgba(255,255,255,.35);
-  position:relative;transition:.25s;
-}
-.brand:hover .brand-logo{transform:translateY(-2px) rotate(-4deg);box-shadow:0 8px 26px rgba(79,209,197,.5)}
-.brand-text h1{font-size:15px;font-weight:700;letter-spacing:.5px}
-.brand-text span{font-size:11px;color:var(--muted);letter-spacing:1px}
 .nav{display:flex;flex-direction:column;gap:6px;flex:1}
 .nav-item{
   display:flex;align-items:center;gap:12px;padding:12px 14px;border:none;border-radius:10px;
@@ -567,15 +556,6 @@ body{background:var(--bg);color:var(--txt);font-size:13px}
 /* 侧边栏：中性分层 + 极细分隔，去掉发光描边 */
 .sidebar{background:var(--nav-bg);border-right:1px solid var(--line);width:216px;padding:20px 12px}
 .sidebar::after{display:none}
-.brand{padding:2px 6px 22px;gap:11px}
-.brand-logo{
-  width:36px;height:36px;border-radius:10px;background:none;box-shadow:none;
-  overflow:hidden;display:block;
-}
-.brand-logo img{width:100%;height:100%;display:block}
-.brand:hover .brand-logo{transform:none;box-shadow:none}
-.brand-text h1{font-size:14px;font-weight:500;letter-spacing:.2px}
-.brand-text span{font-size:10.5px;letter-spacing:.6px;color:var(--muted);opacity:.8}
 
 .nav{gap:2px}
 .nav-item{
@@ -739,16 +719,6 @@ html[data-theme="light"] .abnormal-hint{color:#7a5410;background:rgba(224,166,60
 html[data-theme="light"] .stat-legend em{color:#3f5165}
 html[data-theme="light"] .mode-bar{background:rgba(15,156,143,.07);border-color:rgba(15,156,143,.22)}
 
-/* 浅色主题：语义色再压深一档，保证在浅底上足够可读 */
-html[data-theme="light"] .lg-ok,html[data-theme="light"] .log-ok{color:#0f7a58}
-html[data-theme="light"] .lg-err,html[data-theme="light"] .log-error{color:#b3362b}
-html[data-theme="light"] .lg-warn,html[data-theme="light"] .log-warn{color:#8f5c07}
-html[data-theme="light"] .stat-limit.full .stat-num{color:#8f5c07}
-html[data-theme="light"] .abnormal-hint{color:#7a5410;background:rgba(224,166,60,.10);
-  border-color:rgba(192,138,26,.30)}
-html[data-theme="light"] .stat-legend em{color:#3f5165}
-html[data-theme="light"] .mode-bar{background:rgba(15,156,143,.07);border-color:rgba(15,156,143,.22)}
-
 /* 无障碍：系统开启「减少动效」时不做淡入/过渡（也让自动化截图稳定） */
 @media (prefers-reduced-motion: reduce){
   .page.active{animation:none}
@@ -762,20 +732,6 @@ html[data-theme="light"] .mode-bar{background:rgba(15,156,143,.07);border-color:
   *{transition-duration:.01ms !important;animation-duration:.01ms !important;
     animation-iteration-count:1 !important}
 }
-
-/* 浅色主题：三种提示块都改成「浅底 + 深字」，别在浅界面里留深块 */
-html[data-theme="light"] .notice{
-  background:rgba(37,99,168,.05);border-color:rgba(37,99,168,.16);color:#2c4257;
-}
-html[data-theme="light"] .notice-guide{
-  background:rgba(15,156,143,.06);border-color:rgba(15,156,143,.18);color:#1f5d55;
-}
-html[data-theme="light"] .notice-guide strong{color:#0f7a58}
-html[data-theme="light"] .notice-warn{
-  background:rgba(224,166,60,.09);border-color:rgba(192,138,26,.26);color:#6b4c10;
-}
-html[data-theme="light"] .notice-warn strong{color:#8f5c07}
-html[data-theme="light"] .help-details .help-body b{color:#16202e}
 
 /* 浅色主题：三种提示块都改成「浅底 + 深字」，别在浅界面里留深块 */
 html[data-theme="light"] .notice{
@@ -889,139 +845,11 @@ html[data-theme="light"] .hero::before{
   .hero-copy h2{font-size:22px}
 }
 
-/* ============================================================
-   品牌区（hero banner）：守岸人立绘 + 深色渐变，两套主题共用
-   ============================================================ */
-.hero{
-  position:relative;overflow:hidden;border-radius:var(--radius);
-  min-height:210px;margin-bottom:18px;
-  background:var(--card) url("assets/banner.png") right center/cover no-repeat;
-  border:1px solid var(--line);
-  display:flex;align-items:center;isolation:isolate;
-}
-.hero::before{
-  content:"";position:absolute;inset:0;z-index:0;
-  /* 背景图本身已经是"左暗右亮"，这里只补一层很轻的压暗保证白字可读；
-     原来盖到 94%，把水纹和气泡全糊死了 */
-  background:linear-gradient(90deg,rgba(9,13,22,.52) 0%,rgba(9,13,22,.40) 32%,
-             rgba(9,13,22,.16) 56%,rgba(9,13,22,0) 74%);
-}
-.hero-copy{position:relative;z-index:1;padding:26px 28px;max-width:56%}
-.hero-badge{
-  display:inline-block;font-size:11px;letter-spacing:.4px;
-  color:rgba(255,255,255,.72);background:rgba(255,255,255,.09);
-  border:1px solid rgba(255,255,255,.14);border-radius:20px;padding:3px 10px;
-  margin-bottom:10px;backdrop-filter:blur(2px);
-}
-.hero-copy h2{
-  font-size:26px;font-weight:300;color:#fff;letter-spacing:.5px;margin-bottom:6px;
-}
-.hero-copy p{font-size:12.5px;line-height:1.75;color:rgba(255,255,255,.72)}
-.hero-art{position:absolute;inset:0;z-index:0}
-/* 浅色主题：banner 仍是深色品牌卡，只把边框压淡 */
-html[data-theme="light"] .hero{border-color:rgba(15,23,42,.10)}
-html[data-theme="light"] .hero::before{
-  background:linear-gradient(90deg,rgba(9,13,22,.54) 0%,rgba(9,13,22,.42) 34%,
-             rgba(9,13,22,.16) 58%,rgba(9,13,22,0) 76%);
-}
-@container page (max-width:620px){
-  .hero{min-height:170px}
-  .hero-copy{max-width:76%;padding:20px}
-  .hero-copy h2{font-size:22px}
-}
-
 /* 切换主题的瞬间禁用过渡（否则深色变量到浅色变量之间会闪一帧白字白底） */
 html.theme-switching *{transition:none !important;animation:none !important}
 
 /* 切换主题的瞬间禁用过渡（否则深色变量到浅色变量之间会闪一帧白字白底） */
 html.theme-switching *{transition:none !important;animation:none !important}
-
-/* ============================================================
-   2026-12-07 二次调整
-   1) banner 挪到兑换页顶部，顶替原来的「自动兑换 + 副标题」
-   2) 关于区改成信息卡（参考三月七「关于」：头像+名称+版本+按钮）
-   3) 侧边栏品牌改文字标记，避免和窗口图标"同一个头像出现两次"
-   ============================================================ */
-
-/* 侧边栏文字标记（青色方块 + 「潮」） */
-.brand-mark{
-  width:36px;height:36px;border-radius:10px;flex-shrink:0;
-  display:grid;place-items:center;font-size:16px;font-weight:500;letter-spacing:0;
-  background:linear-gradient(135deg,#4fd1c5,#2a8f8a);color:#06211d;
-  box-shadow:none;
-}
-html[data-theme="light"] .brand-mark{background:linear-gradient(135deg,#17b3a3,#0d8378);color:#fff}
-
-/* 兑换页 hero：标题 + 描述 + 右上角工具 */
-.hero-redeem{min-height:212px;margin-bottom:16px;align-items:center}
-.hero-redeem .hero-copy{padding:26px 32px;max-width:60%}
-.hero-redeem .hero-copy h2{font-size:30px;font-weight:300;margin-bottom:7px}
-.hero-redeem .hero-copy p{font-size:12.5px;color:rgba(255,255,255,.72);line-height:1.7}
-.hero-tools{position:relative;z-index:2;display:flex;gap:8px;align-items:center;margin-top:15px}
-.hero-tools .btn-mini{
-  background:rgba(255,255,255,.10);border:1px solid rgba(255,255,255,.16);
-  color:rgba(255,255,255,.86);
-}
-.hero-tools .btn-mini:hover{background:rgba(255,255,255,.17);color:#fff;border-color:rgba(255,255,255,.28)}
-.hero-tools .head-badge{
-  background:rgba(255,255,255,.10);border:1px solid rgba(255,255,255,.16);
-  color:rgba(255,255,255,.82);
-}
-.hero-tools .head-badge.running{color:#7ee8c9;border-color:rgba(126,232,201,.42);box-shadow:none}
-
-/* 关于信息卡 */
-.about-hero{
-  position:relative;overflow:hidden;display:flex;gap:18px;align-items:flex-start;
-  padding:24px 26px;border-radius:var(--radius);margin-bottom:14px;
-  background:linear-gradient(120deg,rgba(79,209,197,.10),rgba(90,167,216,.05));
-  border:1px solid var(--line);
-}
-.ah-avatar{
-  width:64px;height:64px;border-radius:16px;flex-shrink:0;object-fit:cover;
-  border:1px solid rgba(255,255,255,.14);box-shadow:0 6px 18px rgba(0,0,0,.22);
-}
-.ah-head{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:5px}
-.ah-head h2{font-size:21px;font-weight:500;letter-spacing:.2px}
-.ah-ver{
-  font-size:11px;padding:2px 9px;border-radius:20px;
-  background:rgba(79,209,197,.14);color:var(--accent);border:1px solid rgba(79,209,197,.30);
-}
-.ah-sub{font-size:12.5px;color:var(--txt);opacity:.82}
-.ah-meta{font-size:11.5px;color:var(--muted);margin-top:3px}
-.ah-actions{display:flex;gap:8px;margin-top:14px;flex-wrap:wrap;align-items:center}
-.ah-actions .btn-mini{background:var(--card);border:1px solid var(--line);color:var(--txt)}
-.ah-actions .btn-primary{background:var(--accent);border:1px solid transparent;color:#08211d}
-html[data-theme="light"] .about-hero{
-  background:linear-gradient(120deg,rgba(15,156,143,.09),rgba(37,99,168,.05));
-  border-color:rgba(15,23,42,.09);
-}
-html[data-theme="light"] .ah-avatar{border-color:rgba(15,23,42,.10);box-shadow:0 6px 18px rgba(15,23,42,.12)}
-html[data-theme="light"] .ah-ver{background:rgba(15,156,143,.10);color:#0f7a58;border-color:rgba(15,156,143,.26)}
-html[data-theme="light"] .ah-actions .btn-primary{color:#fff}
-html[data-theme="light"] .ah-actions .btn-mini{background:#fff;color:var(--txt)}
-
-/* 悬浮窗面板的「鼠标按键」小标签：浅色下别再是亮青渐变实底 */
-html[data-theme="light"] .fg-key{
-  background:rgba(15,156,143,.12);color:#0b5e58;
-  border:1px solid rgba(15,156,143,.20);font-weight:500;
-}
-html[data-theme="light"] .fg-list-compact .fg-row{background:var(--card2)}
-
-/* ============================================================
-   2026-12-07 二次调整
-   1) banner 挪到兑换页顶部，顶替原来的「自动兑换 + 副标题」
-   2) 关于区改成信息卡（参考三月七「关于」：头像+名称+版本+按钮）
-   3) 侧边栏品牌改文字标记，避免和窗口图标"同一个头像出现两次"
-   ============================================================ */
-
-/* 侧边栏文字标记（青色方块 + 「潮」） */
-.brand-mark{
-  width:36px;height:36px;border-radius:10px;flex-shrink:0;
-  display:grid;place-items:center;font-size:16px;font-weight:500;letter-spacing:0;
-  background:linear-gradient(135deg,#4fd1c5,#2a8f8a);color:#06211d;
-  box-shadow:none;
-}
-html[data-theme="light"] .brand-mark{background:linear-gradient(135deg,#17b3a3,#0d8378);color:#fff}
 
 /* 兑换页 hero：标题 + 描述 + 右上角工具 */
 .hero-redeem{min-height:212px;margin-bottom:16px;align-items:center}
@@ -1232,19 +1060,6 @@ html[data-theme="light"] .ut-acc{background:rgba(15,23,42,.06);color:var(--muted
 .ah-links .about-dot{opacity:.45}
 .ah-links .about-note{font-size:11px;opacity:.8}
 
-/* 关于 banner：所有信息挤在一个卡里（版本/描述/版权/按钮/链接） */
-.ah-meta{display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:11.5px;color:var(--muted);margin-top:4px}
-.ah-meta #aboutCopyright{font-size:11.5px;color:var(--muted)}
-.ah-links{
-  display:flex;align-items:center;gap:6px;flex-wrap:wrap;
-  margin-top:12px;padding-top:12px;border-top:1px solid var(--line);
-  font-size:11.5px;color:var(--muted);
-}
-.ah-links .about-link{color:var(--accent);text-decoration:none;font-size:11.5px}
-.ah-links .about-link:hover{text-decoration:underline}
-.ah-links .about-dot{opacity:.45}
-.ah-links .about-note{font-size:11px;opacity:.8}
-
 /* 头像改成「图片填充」：方形容器 + 圆角，和三月七的图标形状一致（不要圆形） */
 .ac-mark{overflow:hidden;padding:0}
 .ac-mark img{width:100%;height:100%;object-fit:cover;display:block}
@@ -1258,18 +1073,6 @@ html[data-theme="light"] .ut-acc{background:rgba(15,23,42,.06);color:var(--muted
 .acc-mark{overflow:hidden;padding:0}
 .acc-mark img{width:100%;height:100%;object-fit:cover;display:block}
 .ah-avatar{object-fit:cover}
-
-/* 日志区浅色专项：背景、文字、时间戳、各类语义色全部重定 */
-html[data-theme="light"] .log-box{
-  background:#fbfcfd;border-color:rgba(15,23,42,.10);box-shadow:none;color:#22303f;
-}
-html[data-theme="light"] .log-time{color:#8a99ab}
-html[data-theme="light"] .log-info .log-text{color:#3d5675}
-html[data-theme="light"] .log-ok .log-text{color:#0f7a58}
-html[data-theme="light"] .log-warn .log-text{color:#8f5c07}
-html[data-theme="light"] .log-error .log-text{color:#b3362b}
-html[data-theme="light"] .log-line.log-info{border-left-color:rgba(37,99,168,.35)}
-html[data-theme="light"] .log-line:hover{background:rgba(15,23,42,.035)}
 
 /* 日志区浅色专项：背景、文字、时间戳、各类语义色全部重定 */
 html[data-theme="light"] .log-box{

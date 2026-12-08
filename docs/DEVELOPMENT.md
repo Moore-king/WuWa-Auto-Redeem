@@ -30,7 +30,7 @@ main.py
 | `app/paths.py` | 路径解析（源码运行 / 打包 exe 不同） |
 | `app/version.py` | 版本号唯一来源 |
 
-**数据流**：界面 → `/api/redeem` → `Redeemer.start()` → 线程里逐步操作游戏窗口 → 日志进队列 → `/api/state` 返回给界面。
+**数据流**：界面 → `/api/codes/redeem-now` → `Redeemer.start()` → 线程里逐步操作游戏窗口 → 日志进队列 → `/api/state` 返回给界面。
 
 ## 2. 数据文件（`data/`）
 
@@ -39,7 +39,7 @@ main.py
 | `accounts.json` | `{current, list:[{id,name,server,uid,note}]}` | 账号列表，首次运行自动建「默认账号」 |
 | `codes.<账号id>.json` | `[{code, server, expires_at}]` | **每个账号一份**待兑换库 |
 | `used_codes.json` | `[{code, result, at, skippable, account}]` | 已用记录，按 `account` 区分 |
-| `daily_usage.json` | `{"2026-12-08": {count, codes}}` | 每日尝试次数 |
+| `daily_usage.json` | `{"2026-12-08": {count, codes, keys}}` | 每日尝试次数；`keys` 是 **(账号, 码)** 去重键，`codes` 是纯码列表 |
 | `blocked_state.json` | `{blocked_until, ...}` | 撞墙状态，用于横幅常驻 |
 | `floatlog_state.json` | `{x, y, w, h, topmost}` | 悬浮窗位置与大小 |
 
@@ -54,6 +54,7 @@ main.py
 | **`PrintWindow(PW_RENDERFULLCONTENT)` 截图，窗口不置顶** | 置顶会让游戏跳前台抢焦点 |
 | **每个账号一份码库文件** | 「待兑换库」= **当前这批还没兑完的码**，不是历史池。A 号兑完就该空，B 号是另一批码 |
 | **判重按账号隔离** | 前瞻码每个账号各能兑一次；共用判断会让 A 兑完的码在 B 直接跳过 |
+| **启动清理也必须按账号过滤** | 已用记录是所有账号共用一个文件，待兑换库却是每个账号一份；拿全量记录清当前码库会把别的号刚粘贴的码删掉 |
 | **界面用 Edge `--app` + 本地 HTTP，不引 Electron** | 体积小、改界面不用重打包 |
 | **模板匹配 + 相对坐标降级** | 有模板走 OpenCV（阈值 0.82、连续 2 帧确认）；没模板按 1920×1080 换算 |
 
@@ -123,7 +124,7 @@ python tools/verify_all.py
 
 | 脚本 | 覆盖 |
 |---|---|
-| `verify_all.py` | 总入口：语法、识别、清理、打包、秒表 |
+| `verify_all.py` | 总入口：语法、识别、清理、打包、悬浮窗设置、**账号隔离** |
 | `verify_blocked.py` | 撞墙判定 **126 项**（真机样本图） |
 | `verify_input.py` | 兑换码输入与清洗 **46 项** |
 | `verify_floatlog.py` | 悬浮窗交互 **38 项**（真实鼠标，需前台） |
