@@ -54,8 +54,16 @@ datas = [
     (str(ROOT / "config.default.yaml"), "."),
     # 界面三件套（html / css / js）
     (str(ROOT / "app" / "gui"), "app/gui"),
-    # 19 张模板图
-    (str(ROOT / "assets" / "templates"), "assets/templates"),
+]
+
+# 19 张模板图 + 目录说明。逐个文件列出来（而不是打包整个目录），
+# 是为了排掉 `_preview.png`：它是「模板引导」页截图预览的临时产物，
+# 里面是**游戏实时画面**，不该跟着 exe 发出去。
+_tpl_dir = ROOT / "assets" / "templates"
+datas += [
+    (str(p), "assets/templates")
+    for p in sorted(_tpl_dir.iterdir())
+    if p.is_file() and not p.name.startswith("_")
 ]
 
 # ---------------------------------------------------------------- 隐式依赖
