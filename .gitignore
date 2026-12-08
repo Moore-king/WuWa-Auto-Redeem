@@ -19,3 +19,6 @@ data/codes.json
 
 # 设计源图（本地留档，不上传；成品在 app/gui/assets/ 里）
 assets/logo/banner-bg-*
+
+# 本机实际配置（首次运行由 config.default.yaml 生成）
+config.yaml
