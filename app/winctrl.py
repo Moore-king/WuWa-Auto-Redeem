@@ -108,6 +108,43 @@ def find_window(keyword: str) -> Optional[WindowInfo]:
     return candidates[0][1]
 
 
+def find_own_window(keyword: str) -> Optional[WindowInfo]:
+    """按标题关键字找【本工具自己的】窗口（**不做**「排除自身」过滤）。
+
+    为什么单独提供一个：`find_window()` 会主动排除工具自身窗口
+    （否则截图会拍到自己、点击会点回自己）。但「标题栏跟随界面主题」
+    这类**要操作自己窗口**的场景必须能找到它 —— 之前 `/api/window/theme`
+    用 `find_window(APP_NAME)`，而 APP_NAME（鸣潮自动兑换工具）根本不是
+    窗口标题（WuWa Auto Redeem · 鸣潮自动兑换）的子串，还会被排除规则
+    挡掉，于是这个接口永远返回 ok=False，浅色主题下标题栏一直是深色。
+    """
+    if not HAS_WIN32 or not keyword:
+        return None
+    key = str(keyword).strip().lower()
+    if not key:
+        return None
+    found: Optional[WindowInfo] = None
+
+    def cb(hwnd, _):
+        nonlocal found
+        if found is not None or not win32gui.IsWindowVisible(hwnd):
+            return
+        title = win32gui.GetWindowText(hwnd)
+        if not title or key not in title.lower():
+            return
+        try:
+            l, t, r, b = win32gui.GetWindowRect(hwnd)
+        except Exception:
+            l, t, r, b = (0, 0, 0, 0)
+        found = WindowInfo(hwnd, title.strip(), (l, t, r, b))
+
+    try:
+        win32gui.EnumWindows(cb, None)
+    except Exception:
+        return None
+    return found
+
+
 def list_candidates(keyword: str) -> list:
     """诊断用：列出所有命中关键字的窗口（含被排除的），供截图失败时提示。"""
     out = []
@@ -386,7 +423,7 @@ class HotkeyManager:
 
 
 # ---------------------------------------------------------------- PostMessage 真后台输入
-# 参考 WWA (D:\wwa-cu129-xxx-full\src\util\keymouse_util.py)：
+# 参考 WWA（March7thAssistant 系）的 keymouse_util.py 消息投递方案：
 # 直接把鼠标/键盘消息投递到游戏窗口，完全不碰真实光标，
 # 因此前台开浏览器、看视频、全屏都不受影响 —— 这是真正的后台操作。
 
@@ -428,8 +465,8 @@ def _permission_error(exc: Exception) -> Exception:
         return PermissionError(
             "权限不足：无法向游戏窗口投递消息。\n"
             "原因多半是鸣潮以【管理员身份】运行，而这个工具不是。\n"
-            "解决办法：关掉本工具，右键「启动工具.bat」→ 以管理员身份运行；"
-            "（打包的 exe 会自动弹 UAC 提权窗口，选择「是」即可）"
+            "解决办法：关掉本工具再重新启动 —— 打包的 exe 会自动弹 UAC 提权窗口"
+            "（选择「是」即可）；源码运行则右键「启动工具.bat」→ 以管理员身份运行。"
         )
     return exc
 

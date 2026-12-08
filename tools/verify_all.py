@@ -463,6 +463,7 @@ def check_engineering() -> None:
     main_src = (ROOT / "main.py").read_text(encoding="utf-8")
     srv_src = (ROOT / "app" / "server.py").read_text(encoding="utf-8")
     js_src = (ROOT / "app" / "gui" / "app.js").read_text(encoding="utf-8")
+    html_src = (ROOT / "app" / "gui" / "index.html").read_text(encoding="utf-8")
 
     # ---------- 全局异常钩子 ----------
     if "def _install_excepthooks" in main_src and "_install_excepthooks()" in main_src:
@@ -523,6 +524,62 @@ def check_engineering() -> None:
         ok(f"检查更新可安全降级（当前返回：{u['message']}）")
     else:
         bad("检查更新返回值缺字段")
+
+    # ---------- 反馈入口 / 手动更新（v0.11.1） ----------
+    if ('id="linkFeedback"' in html_src and "/issues/new" in html_src
+            and "feedbackAction" not in js_src):
+        ok("「提供反馈」直达 GitHub Issues 新建页（不再复制 QQ）")
+    else:
+        bad("反馈按钮没有正确接到 GitHub Issues")
+    if "作者 QQ" in html_src and "作者 QQ" in js_src:
+        ok("QQ 明确标注为作者联系方式")
+    else:
+        bad("QQ 缺少作者联系方式说明")
+    if ('id="updateGuide"' in html_src and "如何手动更新" in html_src
+            and 'id="linkLatestRelease"' in html_src
+            and "latestLink.hidden = false" in js_src):
+        ok("发现新版后显示官方下载按钮，并提供手动更新步骤")
+    else:
+        bad("手动更新指引或新版下载按钮缺失")
+    if "window.open(r.url" not in js_src:
+        ok("更新检查不依赖异步弹窗（避免被浏览器拦截）")
+    else:
+        bad("更新检查仍依赖可能被拦截的 window.open")
+
+    # ---------- exe 专属回归（v0.11.1 修掉的三个坑） ----------
+    wc_src = (ROOT / "app" / "winctrl.py").read_text(encoding="utf-8")
+    fl_src = (ROOT / "app" / "floatlog.py").read_text(encoding="utf-8")
+    core_src = (ROOT / "app" / "core.py").read_text(encoding="utf-8")
+    if "def find_own_window" in wc_src and "find_own_window(APP_SUBTITLE)" in srv_src:
+        ok("标题栏主题同步能定位到工具自身窗口（find_own_window）")
+    else:
+        bad("标题栏主题同步仍可能找不到自身窗口（/api/window/theme）")
+    if ("from .paths import ROOT" in fl_src
+            and 'ROOT / "data" / "floatlog_state.json"' in fl_src
+            and 'ROOT / "logs" / "_floatlog_error.txt"' in fl_src
+            and "os.path.abspath(__file__)" not in fl_src):
+        ok("悬浮窗状态与错误日志写进可写根目录（不会落进 _internal）")
+    else:
+        bad("悬浮窗状态/错误日志仍按 __file__ 定位（exe 下会写进 _internal）")
+    # 旧的提示只提 bat（发布包里根本没有这个文件）；现在允许提，但必须同时给出
+    # exe 的说法，否则 exe 用户照着做会找不到文件。
+    old_hints = ("请右键「启动工具.bat」", "重新双击「启动工具.bat」",
+                 "请以管理员身份运行「启动工具.bat」")
+    stale = []
+    for f, s in (("app/core.py", core_src), ("app/server.py", srv_src),
+                 ("app/winctrl.py", wc_src)):
+        if any(h in s for h in old_hints):
+            stale.append(f"{f}（仍是旧的只提 bat 措辞）")
+        elif "启动工具.bat" in s and "exe" not in s.lower():
+            stale.append(f"{f}（提了 bat 却没给 exe 的说法）")
+    if not stale:
+        ok("用户可见提示不再让 exe 用户去找发布包里没有的 bat")
+    else:
+        bad("bat 提示仍可能误导 exe 用户：" + "；".join(stale))
+    if '"result_confirm"' in js_src:
+        ok("模板引导页列出全部 19 张模板（含 result_confirm 兼容名）")
+    else:
+        bad("模板引导页漏列 result_confirm")
 
     # ---------- SSE 实测 ----------
     from app.server import APIHandler, state

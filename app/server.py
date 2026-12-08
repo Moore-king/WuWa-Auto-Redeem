@@ -704,10 +704,12 @@ class APIHandler(SimpleHTTPRequestHandler):
             elif path == "/api/window/theme":
                 # 让系统标题栏跟随页面主题（Edge --app 的标题栏由 Windows 画，
                 # 默认跟系统走；软件切浅色而系统是深色时，顶上会挂一条黑条）
+                # 必须用 find_own_window：find_window 会排除工具自身窗口，
+                # 而且 APP_NAME 不是窗口标题的子串，用它永远找不到（见 winctrl）。
                 theme = str(body.get("theme", "dark"))
                 try:
                     from . import winctrl
-                    w = winctrl.find_window(APP_NAME)
+                    w = winctrl.find_own_window(APP_SUBTITLE)
                     ok = winctrl.set_dark_title_bar(w.hwnd, theme != "light") if w else False
                 except Exception:
                     ok = False
@@ -932,8 +934,8 @@ def serve():
         if ctypes.windll.shell32.IsUserAnAdmin() == 0:
             state.push_log(
                 "权限提示：当前程序不是管理员权限。若鸣潮是管理员运行，Windows 会拦截后台截图和点击。"
-                "请关闭程序后重新以管理员身份运行（exe 会自动弹 UAC 提权；若被拒绝，"
-                "可右键「启动工具.bat」→ 以管理员身份运行）。",
+                "请关掉本程序再重新启动：exe 双击会自动弹 UAC 提权（选「是」）；"
+                "源码运行则右键「启动工具.bat」→ 以管理员身份运行。",
                 LogLevel.WARN,
             )
     except Exception:
@@ -947,8 +949,8 @@ def serve():
         msg = (
             f"启动失败：端口 {port} 已被占用（{e}）。\n\n"
             "多半是有一个没退干净的旧程序占着端口。\n"
-            "请打开任务管理器，结束所有 python.exe / pythonw.exe 进程，\n"
-            "然后重新双击「启动工具.bat」。"
+            "请打开任务管理器，结束所有「WuWa Auto Redeem.exe」/ python.exe / pythonw.exe 进程，\n"
+            "然后重新启动本程序。"
         )
         print(f"[FATAL] {msg}", flush=True)
         try:

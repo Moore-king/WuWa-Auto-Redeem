@@ -739,9 +739,10 @@ const TPL_STEPS = [
   ["result_invalid", "⑬ 无效码", "「无效兑换码」红条文字"],
   ["result_too_frequent", "⑭ 尝试次数过多", "「今日尝试次数过于频繁」红条文字（识别到就暂停任务，剩余码保留在待兑换库）"],
   ["result_success_confirm", "⑮ 成功弹窗确认", "兑换成功弹窗里的「确认」两个字"],
-  ["mail_entry", "⑯ 邮件图标", "终端页底栏的信封图标（领奖用）"],
-  ["claim_all", "⑰ 全部领取", "邮件页左下的「全部领取」按钮（有可领奖励时才会出现）"],
-  ["mail_empty", "⑱ 暂无邮件", "邮箱页中间的「暂无邮件」四个字（说明邮箱里什么都没有，没东西可点）"],
+  ["result_confirm", "⑯ 结果确认（兼容名）", "与 result_success_confirm 同位置同样式，代码不依赖它，二选一即可"],
+  ["mail_entry", "⑰ 邮件图标", "终端页底栏的信封图标（领奖用）"],
+  ["claim_all", "⑱ 全部领取", "邮件页左下的「全部领取」按钮（有可领奖励时才会出现）"],
+  ["mail_empty", "⑲ 暂无邮件", "邮箱页中间的「暂无邮件」四个字（说明邮箱里什么都没有，没东西可点）"],
 ];
 
 async function loadTemplates() {
@@ -875,10 +876,12 @@ async function loadVersion() {
     if (cp) cp.textContent = v.copyright;
     const gh = $("#linkGithub");
     if (gh) gh.href = v.github_url;
+    const feedback = $("#linkFeedback");
+    if (feedback) feedback.href = `${v.github_url}/issues/new`;
     const av = $("#ahVer");
     if (av) av.textContent = v.version;
     const qq = $("#btnCopyQQ");
-    if (qq) qq.textContent = `QQ ${v.qq}`;
+    if (qq) qq.textContent = `作者 QQ ${v.qq}`;
     const nt = $("#aboutNote");
     if (nt) nt.textContent = "非官方工具，与库洛游戏无关";
   } catch (e) { /* 服务没起来时忽略，界面用默认占位 */ }
@@ -907,23 +910,17 @@ async function copyText(text) {
   }
 }
 
-async function feedbackAction() {
-  // QQ 只在 app/version.py 定义，界面从 /api/version 拿；这里不再写死兜底值
-  const qq = versionInfo?.qq || "";
-  if (!qq) { toast("联系方式尚未加载，请稍后再试"); return; }
-  const ok = await copyText(qq);
-  toast(ok ? `QQ ${qq} 已复制，可直接加好友反馈` : `反馈 QQ：${qq}`);
-}
-$("#btnFeedback2")?.addEventListener("click", feedbackAction);
-
 $("#btnCopyQQ")?.addEventListener("click", async () => {
   const qq = versionInfo?.qq || "";
   if (!qq) { toast("联系方式尚未加载，请稍后再试"); return; }
   const ok = await copyText(qq);
-  toast(ok ? `QQ ${qq} 已复制` : `QQ：${qq}`);
+  toast(ok ? `作者 QQ ${qq} 已复制` : `作者 QQ：${qq}`);
 });
 
 $("#btnCheckUpdate")?.addEventListener("click", async () => {
+  const latestLink = $("#linkLatestRelease");
+  const guide = $("#updateGuide");
+  if (latestLink) latestLink.hidden = true;
   toast("正在检查更新…");
   let r;
   try {
@@ -937,8 +934,18 @@ $("#btnCheckUpdate")?.addEventListener("click", async () => {
     return;
   }
   if (r.has_update) {
-    toast(`发现新版本 ${r.latest}（当前 ${r.current}），已打开下载页`);
-    try { window.open(r.url, "_blank"); } catch (e) { }
+    // 异步请求结束后再 window.open 容易被浏览器当弹窗拦截；改成明确的
+    // 下载链接，用户自己点，既可靠，也不会没看清版本就突然跳走。
+    if (latestLink) {
+      latestLink.href = r.url;
+      latestLink.textContent = `下载 ${r.latest}`;
+      latestLink.hidden = false;
+    }
+    if (guide) {
+      guide.open = true;
+      guide.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    }
+    toast(`发现新版本 ${r.latest}（当前 ${r.current}），请点「下载 ${r.latest}」`);
   } else {
     toast(`已是最新版本 ${r.current}`);
   }

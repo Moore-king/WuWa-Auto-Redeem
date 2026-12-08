@@ -1059,13 +1059,10 @@ html[data-theme="light"] .ut-acc{background:rgba(15,23,42,.06);color:var(--muted
 .ah-links .about-link:hover{text-decoration:underline}
 .ah-links .about-dot{opacity:.45}
 .ah-links .about-note{font-size:11px;opacity:.8}
-
-/* 头像改成「图片填充」：方形容器 + 圆角，和三月七的图标形状一致（不要圆形） */
-.ac-mark{overflow:hidden;padding:0}
-.ac-mark img{width:100%;height:100%;object-fit:cover;display:block}
-.acc-mark{overflow:hidden;padding:0}
-.acc-mark img{width:100%;height:100%;object-fit:cover;display:block}
-.ah-avatar{object-fit:cover}
+.ah-actions .btn[hidden]{display:none}
+.manual-update{margin-top:12px}
+.manual-update .help-body ol{margin:0;padding-left:20px}
+.manual-update .help-body p{margin:6px 0 0}
 
 /* 头像改成「图片填充」：方形容器 + 圆角，和三月七的图标形状一致（不要圆形） */
 .ac-mark{overflow:hidden;padding:0}

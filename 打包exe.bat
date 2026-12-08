@@ -72,7 +72,7 @@ set "SYS_TAR=%SystemRoot%\System32\tar.exe"
 if exist "%SYS_TAR%" (
   "%SYS_TAR%" -a -c -f "%OUT%" -C dist "WuWa Auto Redeem" 2>nul
 ) else (
-  tar -a -c -f "%OUT%" -C dist "WuWa Auto Redeem" 2>nul
+  echo [WARN] Windows bsdtar was not found; PowerShell fallback will be used.
 )
 
 rem Zip sanity check: first two bytes must be 80,75 ("PK"). Wrong format or

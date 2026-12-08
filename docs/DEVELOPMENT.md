@@ -40,7 +40,7 @@ main.py
 | `codes.<账号id>.json` | `[{code, server, expires_at}]` | **每个账号一份**待兑换库 |
 | `used_codes.json` | `[{code, result, at, skippable, account}]` | 已用记录，按 `account` 区分 |
 | `daily_usage.json` | `{"2026-12-08": {count, codes, keys}}` | 每日尝试次数；`keys` 是 **(账号, 码)** 去重键，`codes` 是纯码列表 |
-| `blocked_state.json` | `{blocked_until, ...}` | 撞墙状态，用于横幅常驻 |
+| `blocked_state.json` | `{blocked_at, reset_at, remaining}` | 撞墙状态，`reset_at` 是服务器 04:00 日切点 |
 | `floatlog_state.json` | `{x, y, w, h, topmost}` | 悬浮窗位置与大小 |
 
 `data/` 全部不进版本库。目录与其中的文件都是**用到时才创建**：新装一份解压后
@@ -97,7 +97,7 @@ WuWa Auto Redeem/
 │   └── gui/                界面（html / css / js / assets）
 ├── assets/
 │   ├── logo/app.ico        打包图标
-│   └── templates/          20 张识别模板
+│   └── templates/          19 张识别模板
 ├── data/                   运行时数据（不进版本库，首次运行自动建）
 ├── docs/                   本文档 + README 截图 + 识别样本图
 ├── tools/                  自检脚本

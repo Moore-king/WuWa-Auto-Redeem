@@ -92,6 +92,11 @@ import win32con
 import win32gui
 import win32ui
 
+# 状态/错误日志必须写进「可写根目录」（源码=项目根，打包后=exe 同级）。
+# 不能用 __file__ 推：打包后 __file__ 在 _internal 里，悬浮窗位置会写进
+# 程序包内部 —— 用户看不到、手动更新换目录时也会丢。
+from .paths import ROOT
+
 # 全局不透明度（0~255）
 GLOBAL_ALPHA = 235
 
@@ -259,8 +264,7 @@ class FloatingLog:
         base = os.environ.get("WUWA_FLOAT_STATE")
         if base:
             return base
-        here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-        return os.path.join(here, "data", "floatlog_state.json")
+        return str(ROOT / "data" / "floatlog_state.json")
 
     def _load_state(self) -> None:
         try:
@@ -1182,9 +1186,7 @@ class FloatingLog:
     def _dump_error(tag: str) -> None:
         """不要静默吞掉异常：绘制失败会表现为"窗口全透明"，很难排查。"""
         try:
-            path = os.path.join(
-                os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-                "logs", "_floatlog_error.txt")
+            path = str(ROOT / "logs" / "_floatlog_error.txt")
             os.makedirs(os.path.dirname(path), exist_ok=True)
             with open(path, "a", encoding="utf-8") as f:
                 f.write(f"--- {tag} ---\n{traceback.format_exc()}\n")

@@ -455,8 +455,8 @@ def _open_window(url: str, wait_for_hwnd: bool = True):
                 if h:
                     _app_hwnd = h
                     _window_ever_opened = True
-                    # 标题栏跟着界面主题走（默认深色；用户在界面里切主题时
-                    # 前端会再调 /api/window/theme 覆盖）
+                    # 标题栏跟着界面主题走（这里先按深色刷一次；页面加载完会按
+                    # 实际主题再调 /api/window/theme 覆盖，config.yaml 默认是浅色）
                     try:
                         from app import winctrl as _wc
                         _wc.set_dark_title_bar(h, True)
@@ -553,7 +553,7 @@ def _make_tray_icon(url: str):
             def _work():
                 r = check_update()
                 if r.get("ok") and r.get("has_update"):
-                    msg = f"发现新版本 {r.get('latest')}，当前 {r.get('current')}"
+                    msg = f"发现新版本 {r.get('latest')}，当前 {r.get('current')}；请手动下载并解压"
                 elif r.get("ok"):
                     msg = f"已是最新版本 {r.get('current')}"
                 else:

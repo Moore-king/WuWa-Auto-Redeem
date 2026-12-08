@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>WuWa Auto Redeem · 鸣潮自动兑换</title>
   <link rel="icon" type="image/png" href="assets/avatar-square.png">
-  <link rel="stylesheet" href="app.css?v=20261208e">
+  <link rel="stylesheet" href="app.css?v=20261209a">
   <script>
     /* 主题预置：服务端已按 config.yaml 的 ui.theme 注入 data-theme。
        这里只处理「用户手动切过」的情况 —— 否则首屏会先按配置色渲染一帧，
@@ -430,12 +430,28 @@
             </p>
             <div class="ah-actions">
               <button class="btn btn-primary btn-mini" id="btnCheckUpdate">检查更新</button>
+              <a class="btn btn-mini" id="linkLatestRelease" href="https://github.com/Moore-king/WuWa-Auto-Redeem/releases/latest"
+                 target="_blank" rel="noopener noreferrer" hidden>下载新版</a>
               <a class="btn btn-mini" id="linkGithub" href="https://github.com/Moore-king/WuWa-Auto-Redeem"
                  target="_blank" rel="noopener noreferrer">项目主页</a>
-              <button class="btn btn-mini" id="btnFeedback2">提供反馈</button>
+              <a class="btn btn-mini" id="linkFeedback" href="https://github.com/Moore-king/WuWa-Auto-Redeem/issues/new"
+                 target="_blank" rel="noopener noreferrer" title="到 GitHub Issues 提交问题或建议">提供反馈</a>
             </div>
+            <details class="help-details manual-update" id="updateGuide">
+              <summary>如何手动更新</summary>
+              <div class="help-body">
+                <ol>
+                  <li>点「检查更新」；发现新版后，点这里出现的「下载新版」进入官方 Releases 页面。</li>
+                  <li>下载最新的 <b>WuWa-Auto-Redeem-vX.X.X.zip</b>。GitHub 较慢时可换网络或稍后重试，不要使用来源不明的镜像。</li>
+                  <li>退出旧版，把新版解压到一个<b>新的空文件夹</b>，不要覆盖正在运行的程序。</li>
+                  <li>需要保留设置和记录时，把旧目录的 <b>config.yaml</b> 和 <b>data/</b> 复制到新目录；结果截图在 <b>logs/</b>，按需复制。</li>
+                  <li>双击新目录的 <b>WuWa Auto Redeem.exe</b>。确认新版正常后，旧目录可以自行删除。</li>
+                </ol>
+                <p>本工具只提示新版本，不自动下载或覆盖安装；更新包只从本项目官方 GitHub Releases 获取。</p>
+              </div>
+            </details>
             <p class="ah-links">
-              <button class="about-link linklike" id="btnCopyQQ">QQ —</button>
+              <button class="about-link linklike" id="btnCopyQQ" title="点击复制作者 QQ（反馈联系方式）">作者 QQ —</button>
               <span class="about-dot">·</span>
               <span class="about-note" id="aboutNote">非官方工具，与库洛游戏无关</span>
             </p>
@@ -447,6 +463,6 @@
   </div>
 
   <div id="toast" class="toast"></div>
-  <script src="app.js?v=20261208e"></script>
+  <script src="app.js?v=20261209a"></script>
 </body>
 </html>
