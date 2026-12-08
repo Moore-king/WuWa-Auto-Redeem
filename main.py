@@ -440,13 +440,22 @@ def _kill_tree(pid: int) -> None:
     实测正常退出后仍有 8 个 msedge 进程残留，继续占着 `.browser-profile`：
     目录删不掉、重新打包失败，下次启动还可能复用旧 profile。
     所以这里用 taskkill /T 连子进程一起收掉。
+
+    动手前先确认这个 PID 还叫 msedge.exe：Windows 会回收 PID，万一原来的
+    Edge 早就退出了、号码被别的程序捡走，直接 /F 杀就会误伤无关进程。
     """
     try:
+        flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+        out = subprocess.run(
+            ["tasklist", "/FI", f"PID eq {int(pid)}", "/NH", "/FO", "CSV"],
+            capture_output=True, creationflags=flags, timeout=5,
+        ).stdout.decode("mbcs", "ignore").lower()
+        if "msedge.exe" not in out:
+            return
         subprocess.run(
             ["taskkill", "/F", "/T", "/PID", str(int(pid))],
             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-            timeout=5,
+            creationflags=flags, timeout=5,
         )
     except Exception:
         pass
