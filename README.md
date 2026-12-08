@@ -92,11 +92,7 @@ python main.py
 
 > `python main.py` 不会自动提权，抓不到游戏画面时请用管理员身份打开终端。
 
-打包成 exe：
-
-```bash
-双击「打包exe.bat」   # 产物在 dist/WuWa Auto Redeem/
-```
+打包成 exe：双击「打包exe.bat」，产物在 `dist/WuWa Auto Redeem/`（需要先 `pip install pyinstaller`）。
 
 ## 技术实现
 
