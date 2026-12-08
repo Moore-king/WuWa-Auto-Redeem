@@ -636,9 +636,10 @@ def check_mail_claim() -> None:
     # 场景 5：模板在真实截图上的表现
     import cv2
     import os
-    shots_dir = os.path.expanduser("~/.workbuddy/clipboard-images")
-    mail_shot = os.path.join(shots_dir, "clipboard-2026-11-18T17-44-38-376Z-e21a6b7a.jpg")
-    empty_shot = os.path.join(shots_dir, "clipboard-2026-11-18T17-44-38-377Z-4481ccf0.jpg")
+    # 样本放在仓库的 docs/samples/ 下；缺失时跳过这一段（不影响其它检查）
+    shots_dir = str(root / "docs" / "samples")
+    mail_shot = os.path.join(shots_dir, "mail-with-items.jpg")
+    empty_shot = os.path.join(shots_dir, "mail-empty-page.jpg")
     if os.path.exists(mail_shot) and os.path.exists(empty_shot):
         a = cv2.imread(mail_shot)
         b = cv2.imread(empty_shot)

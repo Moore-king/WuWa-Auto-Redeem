@@ -1076,8 +1076,8 @@ class Redeemer:
                                        account=_current_account_id())
             # 每日上限：游戏限的是「今日尝试次数」（弹窗原话「今日尝试次数过于频繁，
             # 请于服务器时间次日04:00后再尝试」），所以**每提交一次兑换就占一个名额**，
-            # 成功/失败/无效都算。15 这个数字是经验值，可在设置里改。
-            daily_limit = int(config.get("redeem.daily_limit", 15) or 0)
+            # 成功/失败/无效都算。默认 0 = 不限，可在设置里填一个上限。
+            daily_limit = int(config.get("redeem.daily_limit", 0) or 0)
             used_today = daily_limiter.count()
             if daily_limit > 0:
                 self.log(

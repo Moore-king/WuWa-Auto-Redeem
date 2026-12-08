@@ -4,7 +4,7 @@
 技术选型与踩过的坑（都是本机实测结论）：
 
 一、为什么不用 tkinter / PyQt
-  - 本机 WorkBuddy 自带的 Python 没有 tkinter，也没装 PyQt/PySide；
+  - 开发环境的 Python 未自带 tkinter，也没有 PyQt/PySide；
   - 所以直接用 pywin32（已装）画一个无边框、置顶的小窗口，纯 GDI 绘制，
     不引入任何新依赖。
 

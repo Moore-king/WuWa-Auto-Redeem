@@ -23,7 +23,7 @@ DEFAULTS: Dict[str, Any] = {
         "delay_after_input": 0.35,      # 输入兑换码后的等待秒数
         "per_code_timeout": 12,         # 单个兑换码最长处理秒数
         "interval_between_codes": 5.0,  # 每个兑换码之间的间隔秒数（游戏要求，默认5秒）
-        "daily_limit": 15,             # 每天最多提交多少次兑换（游戏限「尝试次数」）；15 是经验值，0=不限
+        "daily_limit": 0,               # 每天最多提交多少次兑换；0=不限（一直试到撞墙，实测约 15 次）
         "scroll_down_steps": 6,         # 进入其他设置页后向下滚动的格数（找底部兑换码入口）
         "stop_on_failure": False,       # 遇到失败是否停止
         "recognition_threshold": 0.82,  # 模板匹配阈值

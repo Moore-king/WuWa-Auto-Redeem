@@ -25,7 +25,7 @@ main.py
 | `app/accounts.py` | 多账号：增删改切换 |
 | `app/daily.py` | 每日尝试次数，**04:00 日切** |
 | `app/blocked.py` | 撞墙状态（常驻到次日 04:00） |
-| `app/floatlog.py` | 悬浮日志窗（Tk） |
+| `app/floatlog.py` | 悬浮日志窗（pywin32 纯 GDI 绘制，不依赖 tkinter/Qt） |
 | `app/config.py` | 配置读写，`config.default.yaml` 为模板 |
 | `app/paths.py` | 路径解析（源码运行 / 打包 exe 不同） |
 | `app/version.py` | 版本号唯一来源 |
@@ -78,6 +78,8 @@ main.py
 ```
 WuWa Auto Redeem/
 ├── main.py                 入口
+├── 启动工具.bat             源码运行的启动器（依赖自检 + 提权）
+├── 打包exe.bat              打包入口（调 build_exe.spec）
 ├── app/
 │   ├── core.py             兑换主流程
 │   ├── codes.py            码库与已用记录
@@ -89,8 +91,8 @@ WuWa Auto Redeem/
 ├── assets/
 │   ├── logo/app.ico        打包图标
 │   └── templates/          19 张识别模板
-├── data/                   运行时数据（不进版本库）
-├── docs/                   本文档 + README 截图
+├── data/                   运行时数据（不进版本库，首次运行自动建）
+├── docs/                   本文档 + README 截图 + 识别样本图
 ├── tools/                  自检脚本
 ├── config.default.yaml     默认配置模板
 └── build_exe.spec          打包配置
@@ -111,7 +113,7 @@ WuWa Auto Redeem/
 | `icon` | `assets/logo/app.ico` | 方形圆角 |
 | `datas` | `app/gui`、`assets/templates`、`config.default.yaml` | **不含 `data/`** |
 
-产物：`dist/WuWaAutoRedeem/WuWaAutoRedeem.exe`（整个文件夹压成 zip 分发）。
+产物：`dist/WuWa Auto Redeem/WuWa Auto Redeem.exe`（整个文件夹压成 zip 分发）。
 
 ## 7. 自检
 

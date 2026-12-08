@@ -6,10 +6,15 @@ rem ============================================================
 rem  打包成 exe（onedir，双击自动请求管理员权限）
 rem  产物：dist\WuWa Auto Redeem\WuWa Auto Redeem.exe
 rem  发布时把整个 dist\WuWa Auto Redeem 文件夹压缩成 zip 即可。
+rem  需要：Python 3.11+ 且已安装 pyinstaller
 rem ============================================================
 
-set "PY=C:\Users\wds\.workbuddy\binaries\python\versions\3.13.12\python.exe"
-if not exist "%PY%" set "PY=python"
+rem Python 优先从 PATH 找；装在别处就取消下一行注释并改成自己的目录
+rem set "PYDIR=C:\Python313"
+set "PY="
+if defined PYDIR if exist "%PYDIR%\python.exe" set "PY=%PYDIR%\python.exe"
+if not defined PY for /f "delims=" %%i in ('where python 2^>nul') do set "PY=%%i"
+if not defined PY goto NOPY
 
 "%PY%" -c "import PyInstaller" >nul 2>&1
 if errorlevel 1 goto NOPYI
@@ -27,6 +32,14 @@ echo.
 echo 提醒：首次运行会自动生成 config.yaml，并把模板释放到 assets\templates。
 pause
 exit /b 0
+
+:NOPY
+echo [ERROR] 找不到 python.exe。
+echo   请安装 Python 3.11+ 并勾选 "Add python.exe to PATH"，
+echo   或在本文件里设置 PYDIR 指向你的 Python 目录，例如：
+echo       set "PYDIR=C:\Python313"
+pause
+exit /b 1
 
 :NOPYI
 echo [ERROR] 当前 Python 没有安装 PyInstaller。

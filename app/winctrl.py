@@ -48,7 +48,7 @@ class WindowInfo:
 # 尤其「鸣潮自动兑换工具」本身包含关键字「鸣潮」，早期版本 EnumWindows
 # 取第一个匹配，结果截屏截到自己、PostMessage 也发给了自己。
 _EXCLUDE_TITLE_WORDS = (
-    "自动兑换工具", "auto redeem", "workbuddy", "microsoft edge",
+    "自动兑换工具", "auto redeem", "microsoft edge",
     "google chrome", "program manager", "设置", "qqpctray",
 )
 _GAME_CLASSES = ("UnrealWindow", "UnityContainerWndClass", "UnityWndClass")

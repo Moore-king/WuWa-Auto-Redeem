@@ -260,7 +260,7 @@ class AppState:
             return False
 
     def log_snapshot(self, since: int = 0) -> Dict[str, Any]:
-        limit = int(config.get("redeem.daily_limit", 15) or 0)
+        limit = int(config.get("redeem.daily_limit", 0) or 0)
         # 每次读状态都刷新一次撞墙状态：过了服务器 04:00 日切点就自动解除。
         with self.lock:
             if self.blocked:
@@ -630,7 +630,7 @@ class APIHandler(SimpleHTTPRequestHandler):
                     f"已手动重置「今日次数」（服务器日 {day} 的计数已清零）。"
                     "注意：游戏服务器那边的限流状态不受此影响。", LogLevel.WARN)
                 self._json({"ok": True, "daily_used": daily_limiter.count(),
-                            "daily_limit": int(config.get("redeem.daily_limit", 15) or 0)})
+                            "daily_limit": int(config.get("redeem.daily_limit", 0) or 0)})
             elif path == "/api/window/foreground":
                 # 「切到鸣潮窗口」按钮：把游戏窗口切到前台，方便观察。
                 # 只动窗口焦点，不影响后台流程（截图/点击仍走窗口消息）。

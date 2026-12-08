@@ -1,0 +1,19 @@
+# 统一换行符：bat 必须是 CRLF，否则 cmd 解析 goto/label 会出问题；
+# 其余文本用 LF，避免在不同系统 clone 下来满屏 diff。
+*.bat   text eol=crlf
+*.cmd   text eol=crlf
+*.py    text eol=lf
+*.md    text eol=lf
+*.yaml  text eol=lf
+*.yml   text eol=lf
+*.js    text eol=lf
+*.css   text eol=lf
+*.html  text eol=lf
+*.json  text eol=lf
+*.txt   text eol=lf
+
+# 图片/图标按二进制处理，别做任何换行转换
+*.png   binary
+*.jpg   binary
+*.jpeg  binary
+*.ico   binary
