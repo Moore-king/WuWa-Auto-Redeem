@@ -60,11 +60,27 @@ if not defined VER set "VER=unknown"
 set "OUT=dist\WuWa-Auto-Redeem-v%VER%.zip"
 if exist "%OUT%" del /q "%OUT%"
 
-rem tar is included in Windows 10 1803+ and handles 200MB+ far
-rem faster than Compress-Archive. -C dist keeps the top folder.
-tar -a -c -f "%OUT%" -C dist "WuWa Auto Redeem" 2>nul
-if not exist "%OUT%" (
-  echo [WARN] Auto zip failed, packing with PowerShell instead...
+rem Windows 10 1803+ ships bsdtar as System32\tar.exe: it writes a real zip
+rem and handles 200MB+ far faster than Compress-Archive. -C dist keeps the
+rem top folder. IMPORTANT: call it by full path. A bare "tar" can resolve to
+rem GNU tar (e.g. Git Bash on PATH), which does NOT write zip for -a: it
+rem silently emits an uncompressed TAR named .zip. GitHub accepts the upload
+rem but users cannot extract it (this actually happened with the first
+rem v0.11.0 zip). If bsdtar is missing, or the output is not a real zip
+rem (first two bytes must be "PK"), fall back to Compress-Archive.
+set "SYS_TAR=%SystemRoot%\System32\tar.exe"
+if exist "%SYS_TAR%" (
+  "%SYS_TAR%" -a -c -f "%OUT%" -C dist "WuWa Auto Redeem" 2>nul
+) else (
+  tar -a -c -f "%OUT%" -C dist "WuWa Auto Redeem" 2>nul
+)
+
+rem Zip sanity check: first two bytes must be 80,75 ("PK"). Wrong format or
+rem missing file -> delete it and repack with Compress-Archive.
+powershell -NoProfile -Command "try{$b=Get-Content -LiteralPath '%OUT%' -Encoding Byte -TotalCount 2; exit [int](-not ($b.Count -eq 2 -and $b[0] -eq 80 -and $b[1] -eq 75))}catch{exit 1}" 2>nul
+if errorlevel 1 (
+  if exist "%OUT%" del /q "%OUT%" >nul 2>&1
+  echo [WARN] tar did not produce a valid zip, packing with PowerShell...
   powershell -NoProfile -Command "Compress-Archive -Path 'dist\WuWa Auto Redeem' -DestinationPath '%OUT%' -CompressionLevel Optimal -Force"
 )
 

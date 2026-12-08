@@ -49,21 +49,20 @@
 
 ## 界面
 
-**自动兑换** —— 主界面。粘贴码 → 跑；右侧是实时日志和五个统计（成功 / 失败 / 跳过 / 待兑换 / 今日次数）。
-
-**已用兑换码** —— 兑过的码都在这，按结果着色，可搜索；**按账号分别记录**。
-
 ![运行日志与悬浮窗](docs/shots/log-float.png)
-
-**模板引导** —— 列出全部识别模板及其配置状态，可实时截图预览；2K / 4K / 带鱼屏自动适配（模板按高度换算），特殊比例或游戏改版了，也能自己重截。
 
 ![模板引导](docs/shots/templates.png)
 
-**账号管理** —— 多账号各记各的（前瞻码每个号能各兑一次，社区码一号一次）。
+![设置](docs/shots/settings.png)
 
-**设置** —— 延时、每日上限、识别阈值、端口、悬浮窗行为，支持「恢复默认」（主题在左下角切换，默认浅色）。
+![关于](docs/shots/about.png)
 
-![设置与关于](docs/shots/settings.png)
+- **自动兑换**：主界面。粘贴码 → 跑；右侧是实时日志和五个统计（成功 / 失败 / 跳过 / 待兑换 / 今日次数）
+- **已用兑换码**：兑过的码都在这，按结果着色，可搜索；**按账号分别记录**
+- **模板引导**：列出全部识别模板及其配置状态，可实时截图预览；2K / 4K / 带鱼屏自动适配（模板按高度换算），特殊比例或游戏改版了，也能自己重截
+- **账号管理**：多账号各记各的（前瞻码每个号能各兑一次，社区码一号一次）
+- **设置**：延时、每日上限、识别阈值、端口、悬浮窗行为，支持「恢复默认」（主题在左下角切换，默认浅色）
+- **关于**：版本号、检查更新、项目主页与反馈入口，附 QQ 交流群
 
 ## 亮点
 
@@ -229,8 +228,8 @@ Python 3.13
 | [pywin32](https://github.com/mhammond/pywin32) | 窗口消息、截图 | PSF |
 | [pynput](https://github.com/moses-palmer/pynput) | 全局热键 F10 | LGPL-3.0 |
 | [pystray](https://github.com/moses-palmer/pystray) | 系统托盘图标 | LGPL-3.0 |
-| [dxcam](https://github.com/ra1nty/DXcam) | 高速截图 | MIT |
-| [Pillow](https://python-pillow.org/) | 图像处理 | MIT-CMU |
+| [dxcam](https://github.com/ra1nty/DXcam) | 截图回退（PrintWindow 失败时用 DXGI 抓屏） | MIT |
+| [Pillow](https://python-pillow.org/) | 托盘图标图像（pystray 要求） | MIT-CMU |
 | [PyYAML](https://pyyaml.org/) | 配置读写 | MIT |
 | [PyInstaller](https://pyinstaller.org/) | 打包成 exe | GPL-2.0 + 打包例外条款 |
 

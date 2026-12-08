@@ -1,7 +1,8 @@
 # -*- coding: utf-8 -*-
 """本地 HTTP 服务：API + 静态 GUI 托管。
 
-前端通过轮询 /api/state 获取状态与日志（简单可靠，无额外依赖）。
+前端通过 /api/events 的 SSE 长连接接收日志与统计（v0.6.0 起替代 1 秒轮询，
+空闲零流量）；/api/state 保留为不支持 EventSource 时的兜底轮询。
 """
 from __future__ import annotations
 

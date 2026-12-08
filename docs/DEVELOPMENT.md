@@ -18,7 +18,7 @@ main.py
 | 模块 | 职责 |
 |---|---|
 | `main.py` | 入口：服务、窗口、托盘、单实例锁 |
-| `app/server.py` | HTTP API + 静态文件；`/api/state` 长轮询推日志与统计 |
+| `app/server.py` | HTTP API + 静态文件；`/api/events` SSE 推日志与统计（`/api/state` 为兜底轮询） |
 | `app/core.py` | **兑换主流程**（`Redeemer`）：进页面 → 粘贴 → 提交 → 识别结果 |
 | `app/winctrl.py` | 窗口查找、`PostMessage` 投递、`PrintWindow` 截图 |
 | `app/codes.py` | 码库（**按账号分文件**）、已用记录、结果类型 |
@@ -30,7 +30,7 @@ main.py
 | `app/paths.py` | 路径解析（源码运行 / 打包 exe 不同） |
 | `app/version.py` | 版本号唯一来源 |
 
-**数据流**：界面 → `/api/codes/redeem-now` → `Redeemer.start()` → 线程里逐步操作游戏窗口 → 日志进队列 → `/api/state` 返回给界面。
+**数据流**：界面 → `/api/codes/redeem-now` → `Redeemer.start()` → 线程里逐步操作游戏窗口 → 日志进队列 → `/api/events` SSE 推给界面。
 
 ## 2. 数据文件（`data/`）
 
