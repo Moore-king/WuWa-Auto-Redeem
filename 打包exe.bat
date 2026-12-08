@@ -3,14 +3,18 @@ chcp 65001 >nul
 cd /d "%~dp0"
 
 rem ============================================================
-rem  打包成 exe（onedir，双击自动请求管理员权限）
-rem  产物：dist\WuWa Auto Redeem\WuWa Auto Redeem.exe
-rem  发布时把整个 dist\WuWa Auto Redeem 文件夹压缩成 zip 即可。
-rem  需要：Python 3.11+ 且已安装 pyinstaller
+rem  Build the standalone exe (onedir; auto-requests admin on launch).
+rem  Output: dist\WuWa Auto Redeem\WuWa Auto Redeem.exe
+rem  Release: zip the whole dist\WuWa Auto Redeem folder.
+rem  Requires: Python 3.11+ with pyinstaller installed.
+rem
+rem  Keep every message ASCII-only: CJK lines in a .bat get mis-parsed
+rem  by cmd.exe (tested 2026-12-08 with UTF-8 and GBK; rem lines were
+rem  executed and words split mid-line). Chinese docs live in README.md.
 rem ============================================================
 
-rem Python 优先从 PATH 找；装在别处就取消下一行注释并改成自己的目录
-rem set "PYDIR=C:\Python313"
+rem  Python: prefer PATH. If installed elsewhere, uncomment and edit:
+rem  set "PYDIR=C:\Python313"
 set "PY="
 if defined PYDIR if exist "%PYDIR%\python.exe" set "PY=%PYDIR%\python.exe"
 if not defined PY for /f "delims=" %%i in ('where python 2^>nul') do set "PY=%%i"
@@ -20,34 +24,34 @@ if not defined PY goto NOPY
 if errorlevel 1 goto NOPYI
 
 echo.
-echo [1/2] 清理旧产物并开始打包，约需 1~3 分钟...
+echo [1/2] Cleaning old output and building, about 1-3 minutes...
 "%PY%" -m PyInstaller build_exe.spec --noconfirm --clean
 if errorlevel 1 goto FAILED
 
 echo.
-echo [2/2] 打包完成。
-echo   可执行文件：dist\WuWa Auto Redeem\WuWa Auto Redeem.exe
-echo   整个文件夹就是成品，压缩成 zip 就能发给别人。
+echo [2/2] Build finished.
+echo   Exe: dist\WuWa Auto Redeem\WuWa Auto Redeem.exe
+echo   Zip the whole folder to share it.
 echo.
-echo 提醒：首次运行会自动生成 config.yaml，并把模板释放到 assets\templates。
+echo Note: config.yaml is generated on first run; templates are bundled.
 pause
 exit /b 0
 
 :NOPY
-echo [ERROR] 找不到 python.exe。
-echo   请安装 Python 3.11+ 并勾选 "Add python.exe to PATH"，
-echo   或在本文件里设置 PYDIR 指向你的 Python 目录，例如：
+echo [ERROR] python.exe was not found.
+echo   Install Python 3.11+ and tick "Add python.exe to PATH",
+echo   or set PYDIR in this file, for example:
 echo       set "PYDIR=C:\Python313"
 pause
 exit /b 1
 
 :NOPYI
-echo [ERROR] 当前 Python 没有安装 PyInstaller。
-echo   请先执行： "%PY%" -m pip install pyinstaller
+echo [ERROR] PyInstaller is not installed for this Python.
+echo   Run: "%PY%" -m pip install pyinstaller
 pause
 exit /b 1
 
 :FAILED
-echo [FAILED] 打包失败，请把上面的报错发给我。
+echo [FAILED] Build failed. Copy the error above and send it to the author.
 pause
 exit /b 1
