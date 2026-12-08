@@ -2,7 +2,7 @@
 
 把兑换码交给它，自己跑完 —— 不占用鼠标键盘，你可以继续看视频、刷网页。
 
-![兑换页（深色）](docs/shots/redeem-dark.png)
+![兑换页（浅色）](docs/shots/redeem-light.png)
 
 ## 这是什么
 
