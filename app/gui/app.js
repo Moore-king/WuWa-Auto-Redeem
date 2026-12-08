@@ -549,7 +549,6 @@ async function loadCodes() {
   usedRecords = d.used_records || [];
   // 待兑换库：服务端返回的就是「还没出结果的码」（出了结果的已被移出码库）
   pendingCodes = d.library || [];
-  $("#usedCount").textContent = `${usedCodes.length} 个已用`;
   renderUsed();
   renderPending();
 }
@@ -572,6 +571,10 @@ function renderUsed() {
       return owner === cur;
     });
   }
+  // 「N 个已用」必须和下面这个列表同口径（只看当前账号）。
+  // 以前直接用 usedCodes.length（全部账号总数），数字和列表对不上。
+  const countEl = $("#usedCount");
+  if (countEl) countEl.textContent = `${items.length} 个已用`;
   if (kw) items = items.filter(i => i.code.toLowerCase().includes(kw));
   const mini = $("#usedStatMini");
   if (mini) {
@@ -708,7 +711,7 @@ $("#btnRedeemNow").addEventListener("click", async () => {
 });
 
 $("#btnClearUsed").addEventListener("click", async () => {
-  if (!confirm("确定清空已使用记录？清空后已兑换过的码可能重复尝试。")) return;
+  if (!confirm("确定清空【当前账号】的已使用记录吗？其他账号的记录不受影响。\n清空后已兑换过的码可能重复尝试。")) return;
   await post("/api/codes/clear_used");
   toast("已使用记录已清空"); loadCodes();
 });
@@ -829,8 +832,10 @@ function getByPath(obj, path) {
 $("#btnResetConfig")?.addEventListener("click", async () => {
   const ok = confirm("把所有设置参数恢复成出厂默认值吗？\n当前修改会立即被覆盖。");
   if (!ok) return;
-  // 只重置界面里展示的这些项，账号/已用记录不受影响
-  const keys = SETTING_FIELDS.map(([key]) => key);
+  // 从表单实际渲染出来的字段收集（14 个输入框 + 4 个复选框都在内）。
+  // 以前只取 SETTING_FIELDS 的 14 个 key，四个复选框永远不会被重置，
+  // 「把下面所有参数改回默认值」名不副实。以后加字段也会自动覆盖。
+  const keys = $$("#settingsForm [data-key]").map(el => el.dataset.key);
   const r = await post("/api/config/reset", { keys });
   if (r && r.ok) {
     toast(`已恢复默认值（${r.reset.length} 项）`);
@@ -897,14 +902,17 @@ async function copyText(text) {
 }
 
 async function feedbackAction() {
-  const qq = versionInfo?.qq || "2132661428";
+  // QQ 只在 app/version.py 定义，界面从 /api/version 拿；这里不再写死兜底值
+  const qq = versionInfo?.qq || "";
+  if (!qq) { toast("联系方式尚未加载，请稍后再试"); return; }
   const ok = await copyText(qq);
   toast(ok ? `QQ ${qq} 已复制，可直接加好友反馈` : `反馈 QQ：${qq}`);
 }
 $("#btnFeedback2")?.addEventListener("click", feedbackAction);
 
 $("#btnCopyQQ")?.addEventListener("click", async () => {
-  const qq = versionInfo?.qq || "2132661428";
+  const qq = versionInfo?.qq || "";
+  if (!qq) { toast("联系方式尚未加载，请稍后再试"); return; }
   const ok = await copyText(qq);
   toast(ok ? `QQ ${qq} 已复制` : `QQ：${qq}`);
 });
