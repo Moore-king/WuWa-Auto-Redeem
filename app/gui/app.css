@@ -896,8 +896,10 @@ html[data-theme="light"] .snap-meta{color:var(--muted)}
 }
 .hero::before{
   content:"";position:absolute;inset:0;z-index:0;
-  background:linear-gradient(90deg,rgba(9,13,22,.94) 0%,rgba(9,13,22,.86) 34%,
-             rgba(9,13,22,.45) 58%,rgba(9,13,22,0) 78%);
+  /* 背景图本身已经是"左暗右亮"，这里只补一层很轻的压暗保证白字可读；
+     原来盖到 94%，把水纹和气泡全糊死了 */
+  background:linear-gradient(90deg,rgba(9,13,22,.52) 0%,rgba(9,13,22,.40) 32%,
+             rgba(9,13,22,.16) 56%,rgba(9,13,22,0) 74%);
 }
 .hero-copy{position:relative;z-index:1;padding:26px 28px;max-width:56%}
 .hero-badge{
@@ -914,8 +916,8 @@ html[data-theme="light"] .snap-meta{color:var(--muted)}
 /* 浅色主题：banner 仍是深色品牌卡，只把边框压淡 */
 html[data-theme="light"] .hero{border-color:rgba(15,23,42,.10)}
 html[data-theme="light"] .hero::before{
-  background:linear-gradient(90deg,rgba(9,13,22,.95) 0%,rgba(9,13,22,.88) 36%,
-             rgba(9,13,22,.42) 60%,rgba(9,13,22,0) 80%);
+  background:linear-gradient(90deg,rgba(9,13,22,.54) 0%,rgba(9,13,22,.42) 34%,
+             rgba(9,13,22,.16) 58%,rgba(9,13,22,0) 76%);
 }
 @container page (max-width:620px){
   .hero{min-height:170px}
@@ -935,8 +937,10 @@ html[data-theme="light"] .hero::before{
 }
 .hero::before{
   content:"";position:absolute;inset:0;z-index:0;
-  background:linear-gradient(90deg,rgba(9,13,22,.94) 0%,rgba(9,13,22,.86) 34%,
-             rgba(9,13,22,.45) 58%,rgba(9,13,22,0) 78%);
+  /* 背景图本身已经是"左暗右亮"，这里只补一层很轻的压暗保证白字可读；
+     原来盖到 94%，把水纹和气泡全糊死了 */
+  background:linear-gradient(90deg,rgba(9,13,22,.52) 0%,rgba(9,13,22,.40) 32%,
+             rgba(9,13,22,.16) 56%,rgba(9,13,22,0) 74%);
 }
 .hero-copy{position:relative;z-index:1;padding:26px 28px;max-width:56%}
 .hero-badge{
@@ -953,8 +957,8 @@ html[data-theme="light"] .hero::before{
 /* 浅色主题：banner 仍是深色品牌卡，只把边框压淡 */
 html[data-theme="light"] .hero{border-color:rgba(15,23,42,.10)}
 html[data-theme="light"] .hero::before{
-  background:linear-gradient(90deg,rgba(9,13,22,.95) 0%,rgba(9,13,22,.88) 36%,
-             rgba(9,13,22,.42) 60%,rgba(9,13,22,0) 80%);
+  background:linear-gradient(90deg,rgba(9,13,22,.54) 0%,rgba(9,13,22,.42) 34%,
+             rgba(9,13,22,.16) 58%,rgba(9,13,22,0) 76%);
 }
 @container page (max-width:620px){
   .hero{min-height:170px}
