@@ -322,6 +322,57 @@ def _bring_to_front(hwnd) -> bool:
         return False
 
 
+def _browser_candidates():
+    """按优先级列出可用的 Chromium 浏览器（用于 --app 独立窗口）。
+
+    只写死四个默认安装路径会漏掉三种常见情况：用户级安装（无管理员权限，
+    装到 %LOCALAPPDATA%）、改过安装目录、以及加进 PATH 的便携版。
+    一旦全都找不到就退化成普通浏览器标签页，窗口标题对不上，
+    FindWindow 找不到窗口，单实例复用与托盘跟随都会失效 —— 所以多兜几层。
+    """
+    paths = [
+        Path(r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe"),
+        Path(r"C:\Program Files\Microsoft\Edge\Application\msedge.exe"),
+        Path(r"C:\Program Files\Google\Chrome\Application\chrome.exe"),
+        Path(r"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe"),
+    ]
+    local = os.environ.get("LOCALAPPDATA")
+    if local:
+        paths += [
+            Path(local) / "Microsoft" / "Edge" / "Application" / "msedge.exe",
+            Path(local) / "Google" / "Chrome" / "Application" / "chrome.exe",
+        ]
+    # 注册表 App Paths：安装时写入，改过安装目录也能找到
+    try:
+        import winreg
+        for name in ("msedge.exe", "chrome.exe"):
+            for hive in (winreg.HKEY_LOCAL_MACHINE, winreg.HKEY_CURRENT_USER):
+                try:
+                    with winreg.OpenKey(
+                            hive,
+                            rf"SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\{name}") as k:
+                        val = winreg.QueryValue(k, "")
+                        if val:
+                            paths.append(Path(val.strip('"')))
+                except OSError:
+                    pass
+    except ImportError:
+        pass
+    # PATH 里的便携版 / 自定义目录
+    for name in ("msedge", "msedge.exe", "chrome", "chrome.exe"):
+        found = shutil.which(name)
+        if found:
+            paths.append(Path(found))
+    seen, out = set(), []
+    for p in paths:
+        key = str(p).lower()
+        if key not in seen:
+            seen.add(key)
+            if p.exists():
+                out.append(p)
+    return out
+
+
 def _open_window(url: str, wait_for_hwnd: bool = True):
     """显示界面窗口。已存在则置前复用；不存在才新建。全程加锁防并发多开。"""
     global _app_hwnd, _window_ever_opened
@@ -339,12 +390,7 @@ def _open_window(url: str, wait_for_hwnd: bool = True):
             return
         # 3) 确实没有窗口了，才新建；固定 user-data-dir 保证单实例复用
         PROFILE_DIR.mkdir(parents=True, exist_ok=True)
-        candidates = [
-            (Path(r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe"), "--app"),
-            (Path(r"C:\Program Files\Microsoft\Edge\Application\msedge.exe"), "--app"),
-            (Path(r"C:\Program Files\Google\Chrome\Application\chrome.exe"), "--app"),
-            (Path(r"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe"), "--app"),
-        ]
+        candidates = [(p, "--app") for p in _browser_candidates()]
         for exe, flag in candidates:
             if exe.exists():
                 try:
@@ -366,6 +412,9 @@ def _open_window(url: str, wait_for_hwnd: bool = True):
                 except Exception:
                     pass
         else:
+            print("[WARN] 没找到 Edge/Chrome 的安装位置，界面改用普通浏览器标签页打开"
+                  "（窗口标题不匹配，单实例复用与托盘跟随可能失效）。"
+                  "装一个 Edge 即可恢复独立窗口。", flush=True)
             webbrowser.open(url)
             return
         # 4) 等待窗口真正出现，记录句柄；期间不再新建，避免"有概率多开"

@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import copy
+import json
+import re
 import threading
 from pathlib import Path
 from typing import Any, Dict
@@ -71,6 +73,59 @@ def _deep_merge(base: dict, override: dict) -> dict:
     return out
 
 
+def _scalar(value: Any) -> str:
+    """把单个值渲染成 YAML 标量。只有必要的时候才加引号。"""
+    if value is None:
+        return "null"
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, (int, float)):
+        return str(value)
+    s = str(value)
+    if (not s or s.strip() != s
+            or any(ch in s for ch in ":#{}[],&*!|>%@`\"'\n\r\t")
+            or s.lower() in ("true", "false", "null", "yes", "no", "on", "off", "~")
+            or re.fullmatch(r"[-+]?\d+(\.\d+)?", s)):
+        return json.dumps(s, ensure_ascii=False)
+    return s
+
+
+def _render_with_comments(data: dict, template: str) -> str:
+    """以带中文注释的 config.default.yaml 为骨架，把值替换成当前配置。
+
+    为什么不直接 `yaml.safe_dump(self.data)`：那样会把默认文件里的中文注释
+    全部冲掉，用户第一次点「保存设置」就拿到一份没有任何说明的配置，
+    与 README / ensure_config_file() 承诺的「带注释」不符。
+    这里逐行替换 `key: value` 的值部分，行尾注释原样保留。
+    """
+    out: list[str] = []
+    stack: list[str] = []
+    for line in template.splitlines():
+        m = re.match(r"^(\s*)([A-Za-z_][\w-]*)\s*:\s*(.*)$", line)
+        if not m:
+            out.append(line)          # 注释行 / 空行 / 看不懂的行：原样保留
+            continue
+        indent, key, rest = m.groups()
+        stack = stack[:len(indent) // 2]
+        node: Any = data
+        for part in stack + [key]:
+            if not isinstance(node, dict) or part not in node:
+                node = None
+                break
+            node = node[part]
+        if node is None:
+            out.append(line)
+            continue
+        cm = re.search(r"\s+#.*$", rest)
+        comment = cm.group(0) if cm else ""
+        if isinstance(node, dict):
+            out.append(f"{indent}{key}:{comment}")
+            stack = stack + [key]
+        else:
+            out.append(f"{indent}{key}: {_scalar(node)}{comment}")
+    return "\n".join(out).rstrip() + "\n"
+
+
 def ensure_config_file(path: Path = CONFIG_PATH) -> bool:
     """首次运行时把「默认配置」原样抄一份成 `config.yaml`。
 
@@ -122,8 +177,24 @@ class Config:
     def save(self) -> None:
         with self._lock:
             self.path.parent.mkdir(parents=True, exist_ok=True)
-            with open(self.path, "w", encoding="utf-8") as f:
-                yaml.safe_dump(self.data, f, allow_unicode=True, sort_keys=False)
+            data = copy.deepcopy(self.data)
+        text: str | None = None
+        try:
+            src = default_config_path()
+            if src is not None and src.exists():
+                rendered = _render_with_comments(
+                    data, src.read_text(encoding="utf-8"))
+                # 校验：渲染出来的文件必须能还原出**完全相同**的数据。
+                # 加了新配置项 / 模板格式变化时宁可退回无注释的 safe_dump，
+                # 也绝不能把用户的设置写丢。
+                if yaml.safe_load(rendered) == data:
+                    text = rendered
+        except Exception:
+            text = None
+        if text is None:
+            text = yaml.safe_dump(data, allow_unicode=True, sort_keys=False)
+        with open(self.path, "w", encoding="utf-8") as f:
+            f.write(text)
 
     def get(self, key: str, default=None):
         """支持点号路径，如 get('redeem.delay_after_click')。"""
