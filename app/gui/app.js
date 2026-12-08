@@ -12,12 +12,16 @@ const ICON_MOON = '<svg viewBox="0 0 24 24"><path d="M20 14.5A8.2 8.2 0 0 1 9.5 
 function currentTheme() {
   return document.documentElement.dataset.theme === "light" ? "light" : "dark";
 }
-function applyTheme(theme) {
+function applyTheme(theme, persist = true) {
   const root = document.documentElement;
   // 先禁掉过渡，避免"深色变量 -> 浅色变量"过渡期间出现白字白底
   root.classList.add("theme-switching");
   root.dataset.theme = theme;
-  try { localStorage.setItem(THEME_KEY, theme); } catch (e) { /* 隐私模式忽略 */ }
+  // 只有「用户点按钮切换」才写缓存。启动初始化不写 —— 否则第一次打开就把
+  // config.yaml 里的 ui.theme 锁死了，以后改配置再也不生效。
+  if (persist) {
+    try { localStorage.setItem(THEME_KEY, theme); } catch (e) { /* 隐私模式忽略 */ }
+  }
   const btn = $("#btnTheme");
   if (btn) {
     // 按钮显示「点它会发生什么」：深色时显示太阳（切浅色），浅色时显示月亮
@@ -36,14 +40,16 @@ function applyTheme(theme) {
   }
 }
 (function initTheme() {
-  let saved = "dark";
-  try { saved = localStorage.getItem(THEME_KEY) || "dark"; } catch (e) { /* ignore */ }
+  // 优先级：?theme= 参数 > localStorage（head 里的预置脚本已应用）
+  //        > 服务端注入的 data-theme（来自 config.yaml 的 ui.theme）
+  // 启动时不写缓存，这样「没手动切过的人」始终跟随 config.yaml。
+  let saved = currentTheme();
   // 支持 ?theme=light 直接指定（方便演示截图 / 分享）
   try {
     const q = new URLSearchParams(location.search).get("theme");
     if (q === "light" || q === "dark") saved = q;
   } catch (e) { /* ignore */ }
-  applyTheme(saved === "light" ? "light" : "dark");
+  applyTheme(saved === "light" ? "light" : "dark", false);
 })();
 
 let lastLogId = 0;

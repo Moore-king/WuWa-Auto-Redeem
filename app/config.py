@@ -45,7 +45,7 @@ DEFAULTS: Dict[str, Any] = {
     },
     # 界面
     "ui": {
-        "theme": "dark",
+        "theme": "light",              # 首次打开的主题（light / dark）；用户手动切过之后以界面为准
         "port": 8759,
         "open_browser": True,
         "close_action": "quit",  # 点窗口×的行为：quit=直接退出程序 / tray=隐藏到托盘

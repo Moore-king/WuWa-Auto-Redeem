@@ -130,12 +130,19 @@
               switch_account 重复加载码库、删掉死接口 mark_used
           10) .gitignore 改为整目录忽略 data/；CSS 删掉 5 段整段重复块与
               已删品牌区的死样式
+    0.10.7 = 默认主题改为浅色，并让 ui.theme 真正生效：
+            原来前端把默认值写死成 "dark"，config.yaml 里的 ui.theme 谁都没读，
+            改配置完全没用；而且脚本在 body 末尾才执行，选了浅色的人每次启动
+            会先黑一下再变白。现在首页由服务端按 ui.theme 注入 <html data-theme>，
+            第一帧就是对的；head 里再加一段同步脚本，只覆盖「用户手动切过」的情况。
+            applyTheme 也加了 persist 参数：启动初始化不写缓存，
+            否则第一次打开就把配置锁死，之后改 yaml 再也不生效。
 等流程稳定、模板齐全、你自己用顺了，再提到 1.0 正式版。
 """
 from __future__ import annotations
 
 # 纯数字版本，给 exe 的 VERSIONINFO 用（不能带 "v"）
-VERSION = "0.10.6"
+VERSION = "0.10.7"
 # 带前缀的显示版本，给界面用
 VERSION_DISPLAY = f"v{VERSION}"
 # 软件全名

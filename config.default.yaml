@@ -24,7 +24,8 @@ window:
   stop_hotkey: f10              # 全局停止热键（后台也能触发）
 
 ui:
-  theme: dark
+  theme: light                  # 首次打开的主题：light=浅色 / dark=深色
+                                # 之后点界面左下角的按钮切换；手动切过就以你的选择为准
   port: 8759                    # 本地服务端口，被占用可改
   open_browser: true            # 启动时自动打开界面窗口
   close_action: quit            # 点窗口×的行为：quit=直接退出程序(推荐) / tray=隐藏到托盘继续运行

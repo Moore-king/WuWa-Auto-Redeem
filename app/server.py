@@ -525,9 +525,37 @@ class APIHandler(SimpleHTTPRequestHandler):
             pass
 
     # ---------- GET ----------
+    def _serve_index(self) -> None:
+        """返回界面首页，并把 config 里的主题预先写进 <html data-theme>。
+
+        为什么不让前端自己设：前端脚本在 body 末尾才执行，首屏已经用默认色
+        渲染过一帧，选了浅色的人每次启动会先黑一下再变白。服务端注入之后
+        第一帧就是对的。顺带让 ui.theme 真的生效 —— 它以前是个谁都没读取的
+        配置项，改 config.yaml 完全没用。
+        """
+        try:
+            html = (GUI_DIR / "index.html").read_text(encoding="utf-8")
+        except OSError:
+            self.send_error(404)
+            return
+        theme = "dark" if str(config.get("ui.theme", "light")).strip().lower() == "dark" else "light"
+        html = html.replace('<html lang="zh-CN">',
+                            f'<html lang="zh-CN" data-theme="{theme}">', 1)
+        data = html.encode("utf-8")
+        self.send_response(200)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(data)
+
     def do_GET(self):
         parsed = urlparse(self.path)
         path = parsed.path
+        # 首页单独处理：要按配置注入主题（见 _serve_index 的说明）
+        if path in ("/", "/index.html"):
+            self._serve_index()
+            return
         # /static/* 映射到模板目录（用于预览截图/模板图）
         if path.startswith("/static/"):
             fname = unquote(path[len("/static/"):])

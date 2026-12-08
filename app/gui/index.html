@@ -5,7 +5,18 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>WuWa Auto Redeem · 鸣潮自动兑换</title>
   <link rel="icon" type="image/png" href="assets/avatar-square.png">
-  <link rel="stylesheet" href="app.css?v=20261208d">
+  <link rel="stylesheet" href="app.css?v=20261208e">
+  <script>
+    /* 主题预置：服务端已按 config.yaml 的 ui.theme 注入 data-theme。
+       这里只处理「用户手动切过」的情况 —— 否则首屏会先按配置色渲染一帧，
+       再跳成用户选的颜色（看起来像闪一下）。必须是同步脚本且放在 head 里。 */
+    try {
+      var savedTheme = localStorage.getItem("wuwa_theme");
+      if (savedTheme === "light" || savedTheme === "dark") {
+        document.documentElement.dataset.theme = savedTheme;
+      }
+    } catch (e) { /* 隐私模式禁用 localStorage，忽略 */ }
+  </script>
 </head>
 <body>
   <div class="app">
@@ -436,6 +447,6 @@
   </div>
 
   <div id="toast" class="toast"></div>
-  <script src="app.js?v=20261208d"></script>
+  <script src="app.js?v=20261208e"></script>
 </body>
 </html>
