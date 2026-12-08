@@ -17,3 +17,5 @@ data/codes.json
 # AI 工作记忆（与软件无关，绝不外传）
 .workbuddy/
 
+# 设计源图（本地留档，不上传；成品在 app/gui/assets/ 里）
+assets/logo/banner-bg-*
