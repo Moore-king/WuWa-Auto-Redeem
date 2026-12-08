@@ -12,3 +12,4 @@ data/accounts.json
 data/accounts.json.bak-*
 data/used_codes.json.bak-*
 data/codes.*.json
+data/codes.json
