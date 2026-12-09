@@ -268,11 +268,22 @@
             由 log_snapshot 推进界面日志，让用户直接看到
             「配置项 redeem.daily_limit 的值「十次」不是数字，已按默认值处理」。
             共替换 18 处直接转换；重新加载配置后旧告警自动清空。
+
+    0.11.7 = 修复兜底坐标的换算基准用错（窗口化运行时会点空按钮）：
+            WindowInfo.size 用的是 GetWindowRect 的 (r-l, b-t)，那是
+            **含标题栏和边框**的窗口尺寸；而整套坐标系以客户区为准 ——
+            截图 _printwindow_capture 走 GetClientRect，post_click 的
+            lParam 也是客户区相对坐标。于是「按比例换算兜底坐标」时会偏：
+            举例 1920x1119 窗口 / 1920x1080 客户区下，「全部领取」(145,984)
+            被算成 (145,1020)，纵向偏 36 像素，直接点空。
+            无边框全屏时窗口≈客户区，偏差为 0，所以一直没暴露；
+            只有窗口化运行、且模板缺失/失配走了兜底坐标时才触发。
+            现改为优先取 GetClientRect，取不到才退回窗口矩形。
 """
 from __future__ import annotations
 
 # 纯数字版本，给 exe 的 VERSIONINFO 用（不能带 "v"）
-VERSION = "0.11.6"
+VERSION = "0.11.7"
 # 带前缀的显示版本，给界面用
 VERSION_DISPLAY = f"v{VERSION}"
 # 软件全名

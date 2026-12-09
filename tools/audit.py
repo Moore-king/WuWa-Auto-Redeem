@@ -399,6 +399,34 @@ def check_config_numeric_tolerance() -> None:
         shutil.rmtree(tmp, ignore_errors=True)
 
 
+def check_client_size_basis() -> None:
+    """兜底坐标的换算基准必须是客户区，不能是窗口矩形。
+
+    整套坐标系以客户区为准：截图走 GetClientRect，post_click 的 lParam
+    也是客户区坐标。v0.11.6 之前 WindowInfo.size 用的是 GetWindowRect
+    （含标题栏和边框），窗口化运行时兜底坐标会整体偏右下 ——
+    「全部领取」在 1920x1119 窗口下实测纵向偏 36 像素，直接点空。
+    """
+    import app.winctrl as W
+    window_rect = (0, 0, 1920, 1119)      # 含标题栏的窗口
+    client_rect = (0, 0, 1920, 1080)      # 真正的客户区
+    orig = W.win32gui.GetClientRect
+    try:
+        W.win32gui.GetClientRect = lambda hwnd: client_rect
+        info = W.WindowInfo(1, "鸣潮", window_rect)
+        got = info.size
+    finally:
+        W.win32gui.GetClientRect = orig
+
+    if got == (1920, 1080):
+        record(PASS, "兜底坐标按客户区换算",
+               f"窗口 1920x1119 / 客户区 1920x1080 → size={got}（正确取客户区）")
+    else:
+        record(FAIL, "兜底坐标按客户区换算",
+               f"size 取到了 {got}（应为 (1920, 1080)）—— 窗口化运行时"
+               f"兜底坐标会整体偏右下，实测纵向可达 36 像素，会点空按钮")
+
+
 def check_defaults_match_yaml() -> None:
     import yaml
     from app.config import DEFAULTS
@@ -608,6 +636,7 @@ CHECKS = [
     ("依赖-1", check_requirements),
     ("安全-1", check_host_parsing),
     ("安全-2", check_bind_local_only),
+    ("坐标-1", check_client_size_basis),
 ]
 
 _LABEL = {PASS: "[PASS]", FAIL: "[FAIL]", RISK: "[RISK]", OBS: "[OBS ]"}

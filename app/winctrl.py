@@ -40,7 +40,24 @@ class WindowInfo:
 
     @property
     def size(self) -> Tuple[int, int]:
-        l, t, r, b = self.rect
+        """**客户区**尺寸 (w, h)。
+
+        ⚠️ 必须是客户区，不能用窗口矩形。整套坐标系都以客户区为准：
+          - 截图：_printwindow_capture 走 GetClientRect，抓的就是客户区
+          - 点击：post_click 的 lParam 是客户区相对坐标
+        以前这里用 GetWindowRect 的 (r-l, b-t) —— 那是**含标题栏和边框**的
+        窗口尺寸。无边框全屏时两者几乎相等，所以一直没暴露；窗口化运行时
+        窗口比客户区大一圈，「兜底坐标」按比例换算会整体偏右下，
+        越靠窗口底部偏得越多，点「粘贴」图标这类就可能点空。
+        只有在模板缺失/失配、走了兜底坐标时才会走这条路径，所以是潜伏问题。
+        """
+        try:
+            l, t, r, b = win32gui.GetClientRect(self.hwnd)
+            if r - l > 0 and b - t > 0:
+                return (r - l, b - t)
+        except Exception:
+            pass
+        l, t, r, b = self.rect          # 取不到客户区时退回窗口矩形
         return (r - l, b - t)
 
 
