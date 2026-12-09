@@ -27,10 +27,12 @@ main.py
 | `app/blocked.py` | 撞墙状态（常驻到次日 04:00） |
 | `app/floatlog.py` | 悬浮日志窗（pywin32 纯 GDI 绘制，不依赖 tkinter/Qt） |
 | `app/config.py` | 配置读写，`config.default.yaml` 为模板 |
+| `app/logutil.py` | `RotatingLog`：app.log 按体积轮转（2MB × 3 份） |
+| `app/housekeeping.py` | 结果截图清理：`logs/` 只留最近 N 张（可配，0=不限） |
 | `app/paths.py` | 路径解析（源码运行 / 打包 exe 不同） |
 | `app/version.py` | 版本号唯一来源 |
 
-**数据流**：界面 → `/api/codes/redeem-now` → `Redeemer.start()` → 线程里逐步操作游戏窗口 → 日志进队列 → `/api/events` SSE 推给界面。
+**数据流**：界面 → `/api/codes/redeem-now` → `state.start()`（AppState 建工作线程）→ 线程里跑 `Redeemer.run()` 逐步操作游戏窗口 → 日志进队列 → `/api/events` SSE 推给界面。
 
 ## 2. 数据文件（`data/`）
 
@@ -93,6 +95,7 @@ WuWa Auto Redeem/
 │   ├── accounts.py         账号
 │   ├── server.py           本地 HTTP 服务
 │   ├── winctrl.py          窗口消息
+│   ├── logutil.py          日志轮转 / housekeeping.py 截图清理
 │   ├── daily.py / blocked.py / floatlog.py / config.py / paths.py / version.py
 │   └── gui/                界面（html / css / js / assets）
 ├── assets/

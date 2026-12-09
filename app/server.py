@@ -788,8 +788,12 @@ class APIHandler(SimpleHTTPRequestHandler):
         （简单请求不触发 CORS 预检），等于任何网页都能清空用户的码库。
         """
         host = str(self.headers.get("Host") or "")
-        # Host 必须是本机回环地址（防止 DNS rebinding 把域名指到 127.0.0.1）
-        if not host.lower().startswith(("127.0.0.1", "localhost", "[::1]")):
+        # Host 必须精确等于本机回环地址（可带端口）。
+        # 以前用 startswith 判断，「127.0.0.1.evil.com」这类 DNS rebinding
+        # 域名也能混过第一道门（后面 Origin / Sec-Fetch-Site 校验仍会拦住，
+        # 但第一道门就该关严）。"[::1]:8759" 去掉端口与方括号后是 "::1"。
+        host_name = host.rsplit(":", 1)[0].strip("[]").lower() if host else ""
+        if host_name not in ("127.0.0.1", "localhost", "::1"):
             return False
         origin = str(self.headers.get("Origin") or "")
         if origin:

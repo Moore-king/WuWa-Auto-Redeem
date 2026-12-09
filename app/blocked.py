@@ -48,13 +48,27 @@ class BlockedState:
                 return None
             return raw
         except Exception:
+            # 文件读坏：先留一份 .corrupt 备份再当作「没有状态」，
+            # 不静默吞掉 —— 与 codes.py / daily.py 的做法一致。
+            try:
+                self.path.replace(
+                    self.path.with_suffix(self.path.suffix + ".corrupt"))
+            except OSError:
+                pass
             return None
 
     def _save(self, data: Dict[str, Any]) -> None:
+        """原子写入：先写 .tmp 再 replace —— 写一半崩溃/断电不会留下坏文件。
+
+        0.11.2 把码库/账号/配置改成了原子写，这里当时漏改了：撞墙状态若在
+        写入瞬间断电，重启后红条会悄悄消失，用户不知道「今天已经撞过墙」。
+        """
         try:
             self.path.parent.mkdir(parents=True, exist_ok=True)
-            self.path.write_text(
+            tmp = self.path.with_suffix(self.path.suffix + ".tmp")
+            tmp.write_text(
                 json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+            tmp.replace(self.path)
         except Exception:
             pass
 

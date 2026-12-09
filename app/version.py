@@ -211,11 +211,29 @@
             （以前会把你原来的剪贴板内容留在兑换码上）；只装 Chrome 的机器
             退出后不再残留整棵浏览器进程树；界面新增「服务已断开」提示。
             模板目录改为惰性求值 —— 替换自己重截的模板立即生效，不用重启。
+
+    0.11.3 = 维护修复（数据文件原子写入补齐 + 文档口径修正）：
+            1) daily_usage.json / blocked_state.json 的写入仍是普通 write_text，
+              而 0.11.2 已把码库/账号/配置改成原子写 —— 这两份当时漏掉了：
+              计数文件在写入瞬间断电会坏，读坏后当日计数被静默清零，
+              程序误判「还有额度」继续提交，结果撞墙；撞墙状态写坏则
+              重启后红条悄悄消失。现补齐为「临时文件 + replace」，
+              读坏时同样先留 .corrupt 备份再重建；
+            2) 单实例锁改用 WinDLL(use_last_error=True) + ctypes.get_last_error()
+              读取 ERROR_ALREADY_EXISTS —— 以前走 windll.GetLastError()，
+              ctypes 每次外呼之间 last error 可能被内部操作冲掉，
+              极端情况下首个实例被误判成「已有实例」直接退出（或双开失灵）；
+            3) 同源校验的 Host 检查由 startswith 收紧为精确匹配回环地址
+              （「127.0.0.1.evil.com」不再能混过第一道门）；
+            4) 文档口径修正：DEVELOPMENT.md 数据流误写的 Redeemer.start()
+              改为 state.start()，模块表补 logutil / housekeeping；
+              v0.11.1 发布说明删除「项目基本不会再频繁更新」的说法
+              —— 项目持续维护，避免与后续版本发布矛盾。
 """
 from __future__ import annotations
 
 # 纯数字版本，给 exe 的 VERSIONINFO 用（不能带 "v"）
-VERSION = "0.11.2"
+VERSION = "0.11.3"
 # 带前缀的显示版本，给界面用
 VERSION_DISPLAY = f"v{VERSION}"
 # 软件全名

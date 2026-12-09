@@ -21,9 +21,8 @@ import webbrowser
 from ctypes import wintypes
 from pathlib import Path
 
-from app.paths import ROOT, app_root, check_writable, is_frozen, res_root  # noqa: E402
+from app.paths import ROOT, check_writable, is_frozen, res_root  # noqa: E402
 
-ROOT = app_root()
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -241,13 +240,18 @@ def acquire_single_instance() -> bool:
     """成功获取锁返回 True；已有实例在运行返回 False。"""
     global _MUTEX_HANDLE
     try:
-        k32 = ctypes.windll.kernel32
+        # use_last_error=True + ctypes.get_last_error() 是 ctypes 文档指定的
+        # 读取 Win32 last-error 的方式。以前用 ctypes.windll.kernel32
+        # .GetLastError()：windll 的每次外呼之间，last error 可能被 ctypes
+        # 内部的转换操作冲掉 —— 极端情况下首个实例被误判成「已有实例」
+        # 直接退出，或反过来第二个实例没被拦住（双开）。
+        k32 = ctypes.WinDLL("kernel32", use_last_error=True)
         k32.CreateMutexW.argtypes = [wintypes.LPVOID, wintypes.BOOL, wintypes.LPCWSTR]
         k32.CreateMutexW.restype = wintypes.HANDLE
         handle = k32.CreateMutexW(None, True, "Local\\WuWaAutoRedeem_SingleInstance")
         if not handle:
             return True
-        if k32.GetLastError() == 183:  # ERROR_ALREADY_EXISTS
+        if ctypes.get_last_error() == 183:  # ERROR_ALREADY_EXISTS
             return False
         _MUTEX_HANDLE = handle
         return True

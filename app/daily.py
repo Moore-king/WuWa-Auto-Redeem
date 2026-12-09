@@ -111,13 +111,29 @@ class DailyLimiter:
                             }
                         self._data = loaded
                 except Exception:
+                    # 文件读坏（写一半断电/被别的程序改坏）：先留一份 .corrupt
+                    # 备份再重建，不静默清掉 —— 与 codes.py 的做法一致。
+                    # 清零的后果很实际：程序以为还有额度继续提交，结果撞墙。
+                    try:
+                        self.path.replace(
+                            self.path.with_suffix(self.path.suffix + ".corrupt"))
+                    except OSError:
+                        pass
                     self._data = {}
 
     def _save(self) -> None:
+        """原子写入：先写 .tmp 再 replace —— 写一半崩溃/断电不会留下坏文件。
+
+        0.11.2 把码库/账号/配置改成了原子写，这里当时漏改了：计数文件若在
+        写入瞬间断电，_load() 读坏会把当日计数静默清零，程序误判「还有额度」
+        继续提交，结果撞墙。
+        """
         try:
             self.path.parent.mkdir(parents=True, exist_ok=True)
-            self.path.write_text(
+            tmp = self.path.with_suffix(self.path.suffix + ".tmp")
+            tmp.write_text(
                 json.dumps(self._data, ensure_ascii=False, indent=2), encoding="utf-8")
+            tmp.replace(self.path)
         except Exception:
             pass
 
