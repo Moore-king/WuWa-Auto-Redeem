@@ -204,7 +204,7 @@ class Vision:
                 return StepResult(False, f"缺少模板: {name}.png")
             return StepResult(False, f"模板无法读取: {name}.png")
         if threshold is None:
-            threshold = float(config.get("redeem.recognition_threshold", 0.82))
+            threshold = config.get_float("redeem.recognition_threshold", 0.82)
         try:
             img = self.screen.grab()
             score, pos = self._match_once(img, tpl, threshold)
@@ -244,7 +244,7 @@ class Vision:
     @staticmethod
     def _confirm_frames() -> int:
         try:
-            n = int(config.get("redeem.confirm_frames", 2) or 1)
+            n = config.get_int("redeem.confirm_frames", 2) or 1
         except Exception:
             n = 2
         return max(1, n)
@@ -440,7 +440,7 @@ class Redeemer:
         return self.state in (State.RUNNING, State.STOPPING)
 
     def _sleep(self, key: str) -> None:
-        time.sleep(float(config.get(f"redeem.{key}", 0.4)))
+        time.sleep(config.get_float(f"redeem.{key}", 0.4))
 
     # ---------- 后台模式（0.4.0 起唯一运行模式） ----------
     def _setup_background(self) -> bool:
@@ -645,7 +645,7 @@ class Redeemer:
 
     def _scroll_to_redeem(self) -> None:
         """其他设置页需向下滚动才能看到底部「兑换码」入口。"""
-        steps = int(config.get("redeem.scroll_down_steps", 6))
+        steps = config.get_int("redeem.scroll_down_steps", 6)
         if steps <= 0:
             return
         self.log(f"向下滚动 {steps} 格，寻找底部「兑换码」入口…", LogLevel.INFO)
@@ -930,7 +930,7 @@ class Redeemer:
         except Exception:
             pass
         try:
-            keep = int(config.get("storage.keep_result_shots", DEFAULT_KEEP_SHOTS) or 0)
+            keep = config.get_int("storage.keep_result_shots", DEFAULT_KEEP_SHOTS) or 0
             removed = prune_shots(d, keep)
             if removed > 0:
                 self.log(f"已清理 {removed} 张较旧的结果截图（仅保留最近 {keep} 张）",
@@ -975,7 +975,7 @@ class Redeemer:
             # 一个结果模板都没有：不能凭「弹窗关了」就记成功 ——
             # 用户自己按 ESC、或红条把布局顶歪导致弹窗消失，都会被误记成成功，
             # 码被移出待兑换库再也不试了。宁可记 unknown 保留在库里。
-            timeout = float(config.get("redeem.per_code_timeout", 12))
+            timeout = config.get_float("redeem.per_code_timeout", 12)
             deadline = time.time() + timeout
             while time.time() < deadline and not self._stop.is_set():
                 if not self._dialog_open():
@@ -989,7 +989,7 @@ class Redeemer:
             self._close_redeem_dialog()
             return "unknown"
 
-        timeout = float(config.get("redeem.per_code_timeout", 12))
+        timeout = config.get_float("redeem.per_code_timeout", 12)
         deadline = time.time() + timeout
         while time.time() < deadline and not self._stop.is_set():
             # 先看是不是撞墙了。撞墙红条和普通失败红条**长得一样**（红底白字），
@@ -1117,8 +1117,8 @@ class Redeemer:
         """
         has_empty_tpl = (TPL_DIR / "mail_empty.png").exists()
         stopped = self._stop.is_set()
-        timeout = float(config.get("redeem.claim_wait_timeout", 15))
-        settle = float(config.get("redeem.claim_settle_delay", 3))
+        timeout = config.get_float("redeem.claim_wait_timeout", 15)
+        settle = config.get_float("redeem.claim_settle_delay", 3)
         if stopped:
             timeout = min(timeout, settle)
         deadline = time.time() + timeout
@@ -1200,7 +1200,7 @@ class Redeemer:
             # 每日上限：游戏限的是「今日尝试次数」（弹窗原话「今日尝试次数过于频繁，
             # 请于服务器时间次日04:00后再尝试」），所以**每提交一次兑换就占一个名额**，
             # 成功/失败/无效都算。默认 0 = 不限，可在设置里填一个上限。
-            daily_limit = int(config.get("redeem.daily_limit", 0) or 0)
+            daily_limit = config.get_int("redeem.daily_limit", 0) or 0
             used_today = daily_limiter.count()
             if daily_limit > 0:
                 self.log(
@@ -1211,7 +1211,7 @@ class Redeemer:
                         f"今日兑换次数已达上限 {daily_limit} 次，任务不再执行。"
                         "剩余兑换码保留在待兑换库，明天可继续", LogLevel.WARN)
                     return self.stats
-            interval = float(config.get("redeem.interval_between_codes", 5.0))
+            interval = config.get_float("redeem.interval_between_codes", 5.0)
             self.log(f"待兑换 {len(pending)} 个码，每个间隔 {interval:g} 秒", LogLevel.INFO)
             for idx, item in enumerate(pending):
                 if self._stop.is_set() or self._superseded(my_seq):

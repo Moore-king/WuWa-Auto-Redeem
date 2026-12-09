@@ -360,6 +360,45 @@ def check_template_selfheal() -> None:
     shutil.rmtree(base, ignore_errors=True)
 
 
+def check_config_numeric_tolerance() -> None:
+    """配置填了非数字时不能崩，要按默认值继续跑并告诉用户。
+
+    这是 v0.11.6 修的真实缺陷：config.yaml 明确允许记事本编辑，
+    用户填 `daily_limit: 十次` 时旧的 int(config.get(...)) 直接 ValueError：
+      - ui.port 填错 -> 主函数抛异常，软件起不来
+      - daily_limit 填错 -> log_snapshot 每 0.4 秒崩一次，界面全卡住
+    """
+    import app.config as C
+    tmp = _tmpdir()
+    p = tmp / "config.yaml"
+    p.write_text("redeem:" + chr(10) + "  daily_limit: 十次" + chr(10)
+                 + "ui:" + chr(10) + "  port: 八七五九" + chr(10), encoding="utf-8")
+    saved = list(C.BAD_VALUES)
+    try:
+        C.BAD_VALUES.clear()
+        cfg = C.Config(p)
+        problems = []
+        got_limit = cfg.get_int("redeem.daily_limit", 0)
+        got_port = cfg.get_int("ui.port", 8759)
+        if got_limit != 0:
+            problems.append(f"daily_limit 期望回退 0，实际 {got_limit}")
+        if got_port != 8759:
+            problems.append(f"ui.port 期望回退 8759，实际 {got_port}")
+        hints = list(C.BAD_VALUES)
+        if len(hints) < 2:
+            problems.append(f"没有记录填错原因（{len(hints)} 条），用户看不到提示")
+        if problems:
+            record(FAIL, "配置填非数字不会崩且会提示", "；".join(problems))
+        else:
+            record(PASS, "配置填非数字不会崩且会提示",
+                   f"daily_limit「十次」→ 回退 0；ui.port「八七五九」→ 回退 8759；"
+                   f"已记录 {len(hints)} 条提示推送到界面日志")
+    finally:
+        C.BAD_VALUES.clear()
+        C.BAD_VALUES.extend(saved)
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
 def check_defaults_match_yaml() -> None:
     import yaml
     from app.config import DEFAULTS
@@ -560,7 +599,8 @@ CHECKS = [
     ("数据-4", check_floatlog_atomic),
     ("数据-5", check_corrupt_backups),
     ("配置-1", check_config_corrupt_not_silent),
-    ("配置-2", check_defaults_match_yaml),
+    ("配置-2", check_config_numeric_tolerance),
+    ("配置-3", check_defaults_match_yaml),
     ("资源-1", check_templates),
     ("资源-2", check_template_selfheal),
     ("版本-1", check_version_consistency),

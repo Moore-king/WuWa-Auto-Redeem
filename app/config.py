@@ -202,6 +202,12 @@ def ensure_config_file(path: Path = CONFIG_PATH) -> bool:
 LOAD_ERROR: str = ""
 
 
+# 配置里读不出来的值（填了非数字之类）。由 Config._coerce 写入，
+# 界面日志（server.log_snapshot）会把它取走并显示给用户 —— 否则
+# 「填错一个字 → 软件看起来卡死」这件事永远没人查得出来。
+BAD_VALUES: list[str] = []
+
+
 class Config:
     def __init__(self, path: Path = CONFIG_PATH):
         self.path = path
@@ -212,6 +218,8 @@ class Config:
     def load(self) -> None:
         global LOAD_ERROR
         LOAD_ERROR = ""
+        # 重新加载后旧的「填错」告警就不再相关了（用户可能已经改好）
+        BAD_VALUES.clear()
         disk: Dict[str, Any] = {}
         src = self.path if self.path.exists() else default_config_path()
         if src is not None and src.exists():
@@ -287,6 +295,47 @@ class Config:
                     return default
                 node = node[part]
             return node
+
+    def get_int(self, key: str, default: int = 0) -> int:
+        """按整数读配置，读不出来就用默认值，**绝不抛异常**。
+
+        为什么必须有：config.yaml 是明确允许用记事本改的，用户很容易写成
+        `daily_limit: 十次` / `interval_between_codes: 5秒`。以前这些地方
+        直接 `int(config.get(...))`，一填错就 ValueError：
+          - ui.port 填错 → 主函数抛异常，**软件直接起不来**
+          - daily_limit 填错 → log_snapshot 每次调用都炸，
+            SSE 每 0.4 秒断一次再重连，界面数字和日志**全部卡住不动**，
+            而且报错完全不指向配置文件 —— 用户只会以为软件坏了
+        现在统一走这里：读不出就按默认值跑，并把原因记进 BAD_VALUES，
+        由界面日志明确告诉用户是哪一项填错了。
+        """
+        return self._coerce(key, default, int)
+
+    def get_float(self, key: str, default: float = 0.0) -> float:
+        """按浮点读配置，读不出来就用默认值（与 get_int 同一套保护）。"""
+        return self._coerce(key, default, float)
+
+    def _coerce(self, key: str, default, caster):
+        raw = self.get(key, default)
+        try:
+            return caster(raw)
+        except (TypeError, ValueError):
+            global BAD_VALUES
+            hint = (f"配置项 {key} 的值「{raw}」不是数字，已按默认值 "
+                    f"{default} 处理。请检查 config.yaml 里这一项。")
+            with self._lock:
+                if hint not in BAD_VALUES:
+                    BAD_VALUES.append(hint)
+            # 日志里也留一条（界面日志不可用时作为兜底）
+            try:
+                import logging
+                logging.getLogger("wuwa").warning(hint)
+            except Exception:
+                pass
+            try:
+                return caster(default)
+            except (TypeError, ValueError):
+                return default
 
     def set(self, key: str, value: Any) -> None:
         with self._lock:

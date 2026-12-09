@@ -661,7 +661,7 @@ def main():
     # 单实例：已有程序在运行
     if not acquire_single_instance():
         # 新进程没有托盘回调可用，用配置文件里的端口拼 URL
-        tmp_port = int(config.get("ui.port", 8759))
+        tmp_port = config.get_int("ui.port", 8759)
         tmp_url = f"http://127.0.0.1:{tmp_port}/index.html"
         existing = _find_window_by_title(WINDOW_TITLE)
         if existing:
@@ -675,7 +675,7 @@ def main():
     config.load()
     # 浏览器缓存已改到 %LOCALAPPDATA%，把旧版留在软件目录的那份清掉
     _drop_legacy_profile()
-    port = int(config.get("ui.port", 8759))
+    port = config.get_int("ui.port", 8759)
     url = f"http://127.0.0.1:{port}/index.html"
 
     threading.Thread(target=serve, daemon=True).start()

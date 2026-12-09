@@ -254,11 +254,25 @@
             现改为「逐张判断、缺哪张补哪张、每张单独 try」：
               已存在的不覆盖（用户自己重裁的图不会被冲掉），
               缺的自动补回，启动时打印补了几张。
+
+    0.11.6 = 配置填了非数字不再把整个程序搞崩：
+            config.yaml 是明确允许用记事本改的，很容易写成
+            `daily_limit: 十次` / `interval_between_codes: 5秒`。
+            以前这些地方直接 int(config.get(...))，填错就 ValueError：
+              - ui.port 填错 → main() 抛异常，**软件直接起不来**
+              - daily_limit 填错 → log_snapshot 每次调用都炸，
+                SSE 每 0.4 秒断一次再重连，界面数字和日志**全部卡住不动**，
+                而且报错完全不指向配置文件 —— 用户只会以为软件坏了
+            现新增 Config.get_int / get_float：读不出来就用默认值继续跑，
+            并把「是哪一项填错了、回退成了多少」记进 BAD_VALUES，
+            由 log_snapshot 推进界面日志，让用户直接看到
+            「配置项 redeem.daily_limit 的值「十次」不是数字，已按默认值处理」。
+            共替换 18 处直接转换；重新加载配置后旧告警自动清空。
 """
 from __future__ import annotations
 
 # 纯数字版本，给 exe 的 VERSIONINFO 用（不能带 "v"）
-VERSION = "0.11.5"
+VERSION = "0.11.6"
 # 带前缀的显示版本，给界面用
 VERSION_DISPLAY = f"v{VERSION}"
 # 软件全名

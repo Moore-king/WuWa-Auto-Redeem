@@ -21,6 +21,7 @@ from pathlib import Path
 from typing import Any, Deque, Dict
 from urllib.parse import parse_qs, unquote, urlparse
 
+from .config import BAD_VALUES as _BAD_CONFIG_VALUES
 from .config import config
 from .codes import codebook
 from .core import LogLevel, Redeemer, snapshot
@@ -263,7 +264,13 @@ class AppState:
             return False
 
     def log_snapshot(self, since: int = 0) -> Dict[str, Any]:
-        limit = int(config.get("redeem.daily_limit", 0) or 0)
+        limit = config.get_int("redeem.daily_limit", 0) or 0
+        # 配置里填错的值（例如 daily_limit: 十次）会被 Config._coerce 记进
+        # BAD_VALUES。这里取走并推进界面日志 —— 否则「填错一个字 →
+        # 界面数字和日志全卡住不动」这件事，用户永远查不出原因，
+        # 只会以为软件坏了。必须放在拿锁之前（push_log 自己会拿锁）。
+        while _BAD_CONFIG_VALUES:
+            self.push_log(_BAD_CONFIG_VALUES.pop(0), LogLevel.WARN)
         # 每次读状态都刷新一次撞墙状态：过了服务器 04:00 日切点就自动解除。
         with self.lock:
             if self.blocked:
@@ -302,7 +309,7 @@ class AppState:
                 "blocked_remaining": self.blocked_remaining,
                 "blocked_at": self.blocked_at,
                 "blocked_reset_at": self.blocked_reset_at,
-                "interval": float(config.get("redeem.interval_between_codes", 5.0) or 5.0),
+                "interval": config.get_float("redeem.interval_between_codes", 5.0) or 5.0,
                 "float_visible": bool(self._float.visible) if self._float else False,
                 "float_available": self._float_ok,
                 # 悬浮窗详细状态（位置/大小/置顶/穿透/收起），供网页右侧说明面板显示
@@ -852,7 +859,7 @@ class APIHandler(SimpleHTTPRequestHandler):
                     f"已手动重置「今日次数」（服务器日 {day} 的计数已清零）。"
                     "注意：游戏服务器那边的限流状态不受此影响。", LogLevel.WARN)
                 self._json({"ok": True, "daily_used": daily_limiter.count(),
-                            "daily_limit": int(config.get("redeem.daily_limit", 0) or 0)})
+                            "daily_limit": config.get_int("redeem.daily_limit", 0) or 0})
             elif path == "/api/window/foreground":
                 # 「切到鸣潮窗口」按钮：把游戏窗口切到前台，方便观察。
                 # 只动窗口焦点，不影响后台流程（截图/点击仍走窗口消息）。
@@ -1121,7 +1128,7 @@ def serve():
             )
     except Exception:
         pass
-    port = int(config.get("ui.port", 8759))
+    port = config.get_int("ui.port", 8759)
     try:
         httpd = ThreadingHTTPServer(("127.0.0.1", port), APIHandler)
     except OSError as e:
