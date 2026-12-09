@@ -195,6 +195,13 @@ def ensure_config_file(path: Path = CONFIG_PATH) -> bool:
         return False
 
 
+# 最近一次 load() 是否发现 config.yaml 读坏了。
+# 读坏时程序只能用默认值继续跑（总比起不来强），但必须让用户知道
+# 「你改的设置没生效」—— 否则界面不报错、设置无声丢失，没人查得出原因。
+# 界面/日志可读这个标志给出提示。
+LOAD_ERROR: str = ""
+
+
 class Config:
     def __init__(self, path: Path = CONFIG_PATH):
         self.path = path
@@ -203,14 +210,38 @@ class Config:
         self.load()
 
     def load(self) -> None:
+        global LOAD_ERROR
+        LOAD_ERROR = ""
         disk: Dict[str, Any] = {}
         src = self.path if self.path.exists() else default_config_path()
         if src is not None and src.exists():
             try:
                 with open(src, "r", encoding="utf-8") as f:
                     disk = yaml.safe_load(f) or {}
-            except Exception:
+            except Exception as e:
+                # config.yaml 读坏了（多半是手改时缩进/引号写错）。
+                # 以前这里直接 disk = {} 静默回退默认值：用户明明设了
+                # daily_limit=5，软件却按 0（不限）跑，界面不报错，
+                # 设置就这么无声丢了。codes/daily/blocked 读坏都会留
+                # .corrupt 备份，这里补齐同一套做法，并把原因记下来。
                 disk = {}
+                if src == self.path:
+                    LOAD_ERROR = f"config.yaml 无法解析（{e}）"
+                    try:
+                        bak = self.path.with_suffix(self.path.suffix + ".corrupt")
+                        if not bak.exists():
+                            self.path.replace(bak)
+                        else:
+                            self.path.replace(
+                                self.path.with_suffix(self.path.suffix + ".corrupt2"))
+                    except OSError:
+                        pass
+                    try:
+                        import logging
+                        logging.getLogger("wuwa").error(
+                            "config.yaml 解析失败，已备份为 .corrupt 并回退默认配置：%s", e)
+                    except Exception:
+                        pass
         with self._lock:
             self.data = _deep_merge(DEFAULTS, disk)
 

@@ -229,11 +229,22 @@
               改为 state.start()，模块表补 logutil / housekeeping；
               v0.11.1 发布说明删除「项目基本不会再频繁更新」的说法
               —— 项目持续维护，避免与后续版本发布矛盾。
+
+    0.11.4 = 维护修复（配置读坏不再静默丢设置）：
+            1) config.yaml 解析失败时以前直接回退默认值且不留痕迹：
+              用户手改配置写错缩进/引号后，软件按默认值跑，界面不报错，
+              设置就这么无声丢了（实测：设 daily_limit=5 实际按 0 跑）。
+              现与 codes / daily / blocked 保持同一套做法 —— 读坏先留
+              .corrupt 备份、把原因写进日志，并置 LOAD_ERROR 供界面读取；
+              修好文件重新加载后该标志自动清空；
+            2) 悬浮窗位置/大小（floatlog_state.json）写入改为原子写：
+              原来直接 open(path,"w")，写到一半进程被杀会把 json 截断，
+              下次启动读失败就回默认位置 —— 拖好的浮窗位置凭空没了。
 """
 from __future__ import annotations
 
 # 纯数字版本，给 exe 的 VERSIONINFO 用（不能带 "v"）
-VERSION = "0.11.3"
+VERSION = "0.11.4"
 # 带前缀的显示版本，给界面用
 VERSION_DISPLAY = f"v{VERSION}"
 # 软件全名

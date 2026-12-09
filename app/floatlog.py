@@ -306,8 +306,13 @@ class FloatingLog:
                 "w": self._width, "h": self._height,
                 "topmost": self._topmost,
             }
-            with open(path, "w", encoding="utf-8") as f:
+            # 先写临时文件再 replace：直接 open(path,"w") 写到一半被杀进程，
+            # json 会被截断，下次启动 _load_state 读失败就回默认位置 ——
+            # 用户拖好的浮窗位置凭空没了。与 codes/daily/blocked 同一套做法。
+            tmp = path + ".tmp"
+            with open(tmp, "w", encoding="utf-8") as f:
                 json.dump(st, f, ensure_ascii=False, indent=2)
+            os.replace(tmp, path)
         except Exception:
             pass
 
