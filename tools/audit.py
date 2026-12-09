@@ -296,6 +296,70 @@ def check_config_corrupt_not_silent() -> None:
 # --------------------------------------------------------------------------
 # 三、一致性：配置模板、模板图、版本号、仓库卫生、依赖
 # --------------------------------------------------------------------------
+def _tiny_png(path: Path, rgb: bytes = b"\xff\x00\x00") -> None:
+    """写一个 4x4 的合法 PNG（只为了有文件、有合法头，不用于识别）。"""
+    import zlib
+    raw = b"".join(b"\x00" + rgb * 4 for _ in range(4))
+
+    def chunk(tag: bytes, data: bytes) -> bytes:
+        return (struct.pack(">I", len(data)) + tag + data +
+                struct.pack(">I", zlib.crc32(tag + data) & 0xFFFFFFFF))
+
+    path.write_bytes(b"\x89PNG\r\n\x1a\n"
+                     + chunk(b"IHDR", struct.pack(">IIBBBBB", 4, 4, 8, 2, 0, 0, 0))
+                     + chunk(b"IDAT", zlib.compress(raw))
+                     + chunk(b"IEND", b""))
+
+
+def check_template_selfheal() -> None:
+    """模板目录不完整时，启动应逐张补齐缺失的内置模板。
+
+    这是 v0.11.5 修的真实缺陷：旧逻辑「目录里有任意一张 png 就跳过复制」，
+    只要目录不完整（上次复制中途失败 / 用户删剩几张 / 只有一张预览图），
+    内置模板就永远不再补，走到对应步骤直接报「缺少模板」并中止。
+    """
+    import main as M
+    base = _tmpdir()
+    exe, res = base / "exe", base / "res"
+    exe_tpl = exe / "assets" / "templates"
+    res_tpl = res / "assets" / "templates"
+    exe_tpl.mkdir(parents=True)
+    res_tpl.mkdir(parents=True)
+
+    # 用真实内置模板的文件名，避免硬编码清单和实际脱节
+    real_tpl = Path(os.fspath(__import__("app.core", fromlist=["TPL_DIR"]).TPL_DIR))
+    names = sorted(p.name for p in real_tpl.glob("*.png") if not p.name.startswith("_"))
+    for n in names:
+        _tiny_png(res_tpl / n)
+    # 故意只放 1 张（模拟复制中途失败），且用不同颜色代表「用户自己重裁的」
+    _tiny_png(exe_tpl / names[0], b"\x00\xff\x00")
+    custom_before = (exe_tpl / names[0]).read_bytes()
+
+    old_root, old_res, old_ensure = M.ROOT, M.res_root, M.ensure_config_file
+    try:
+        M.ROOT = exe
+        M.res_root = lambda: res
+        M.ensure_config_file = lambda *a, **kw: False   # 不碰真实 config.yaml
+        M._ensure_defaults()
+    finally:
+        M.ROOT, M.res_root, M.ensure_config_file = old_root, old_res, old_ensure
+
+    missing = [n for n in names if not (exe_tpl / n).exists()]
+    kept = (exe_tpl / names[0]).read_bytes() == custom_before
+    if missing:
+        record(FAIL, "模板目录不完整时会自动补齐",
+               f"只剩 1 张时补全后仍缺 {len(missing)} 张：{missing[:5]} —— "
+               f"走到对应步骤会报「缺少模板」并中止")
+    elif not kept:
+        record(FAIL, "模板目录不完整时会自动补齐",
+               "补全时覆盖了用户自己重裁的模板（应跳过已存在的文件）")
+    else:
+        record(PASS, "模板目录不完整时会自动补齐",
+               f"只剩 1 张 → 补回全部 {len(names)} 张；"
+               f"用户自定义的 {names[0]} 未被覆盖")
+    shutil.rmtree(base, ignore_errors=True)
+
+
 def check_defaults_match_yaml() -> None:
     import yaml
     from app.config import DEFAULTS
@@ -498,6 +562,7 @@ CHECKS = [
     ("配置-1", check_config_corrupt_not_silent),
     ("配置-2", check_defaults_match_yaml),
     ("资源-1", check_templates),
+    ("资源-2", check_template_selfheal),
     ("版本-1", check_version_consistency),
     ("仓库-1", check_repo_hygiene),
     ("依赖-1", check_requirements),

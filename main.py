@@ -290,16 +290,36 @@ def _ensure_defaults():
     # 真正的码库叫 codes.acc_default.json。
     # 模板目录：打包成 exe 时，把内置模板释放到 exe 同级，
     # 这样用户可以直接替换成自己重新裁的图。
+    #
+    # ⚠️ 这里必须是「逐张补齐」，不能是「目录里有任意一张就跳过」：
+    # 旧写法是 `if not any(tpl_dir.glob("*.png"))` 才复制，于是只要目录里
+    # 已经存在一张 png（上次复制中途失败留下的、用户手动删剩的、
+    # 甚至只是一张 _preview.png），内置模板就**永远不会再补**——
+    # 结果目录长期只剩一两张模板，兑换流程走到对应步骤就报「缺少模板」
+    # 并中止，用户完全不知道只要删掉目录重来就能好。
+    # 另外旧写法把整个 for 循环包在一个 try 里，中途一张复制失败会让
+    # 后面十几张全部不复制。
+    #
+    # 现在：逐张判断 dest 是否存在，缺哪张补哪张，每张单独 try。
+    #   - 已存在的不覆盖 —— 用户自己重裁过的图不会被冲掉
+    #   - 缺的自动补回 —— 目录不完整时下次启动自愈
     tpl_dir = ROOT / "assets" / "templates"
     tpl_dir.mkdir(parents=True, exist_ok=True)
-    if not any(tpl_dir.glob("*.png")):
-        bundled = res_root() / "assets" / "templates"
-        if bundled.exists():
+    bundled = res_root() / "assets" / "templates"
+    if bundled.is_dir():
+        restored = 0
+        for png in sorted(bundled.glob("*.png")):
+            dest = tpl_dir / png.name
+            if dest.exists():
+                continue
             try:
-                for png in bundled.glob("*.png"):
-                    shutil.copy2(str(png), str(tpl_dir / png.name))
+                shutil.copy2(str(png), str(dest))
+                restored += 1
             except Exception:
+                # 单张失败（被占用/权限不足）不影响其余模板
                 pass
+        if restored:
+            print(f"已补齐 {restored} 张缺失的识别模板", flush=True)
 
 
 def _is_hwnd_alive(hwnd) -> bool:
