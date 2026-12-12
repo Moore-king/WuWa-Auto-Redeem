@@ -561,6 +561,13 @@ def _shutdown(reason: str = "退出"):
     print(f"\n程序已{reason}", flush=True)
     os._exit(0)
 
+# 让 server 的自动更新退出路径能走同一套收尾（任务/浏览器/悬浮窗）
+try:
+    from app import server as _server_mod
+    _server_mod._shutdown_hook = _shutdown
+except Exception:
+    pass
+
 
 def _make_tray_icon(url: str):
     """创建系统托盘图标：双击显示界面，右键菜单含显示/看日志/查更新/退出。"""

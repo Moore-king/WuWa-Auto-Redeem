@@ -269,6 +269,13 @@
             「配置项 redeem.daily_limit 的值「十次」不是数字，已按默认值处理」。
             共替换 18 处直接转换；重新加载配置后旧告警自动清空。
 
+    0.11.8 = 新增软件内自动更新（设置/关于页「一键更新」）：
+            「关于」卡发现新版后出现「一键更新」按钮：自动下载官方整包并校验
+            sha256，确认后程序退出、换文件脚本接管（robocopy 镜像新包），完成后
+            自动重启。config.yaml / data/ / logs/ / assets/templates（自备模板）/
+            cache/ 是用户数据，更新永不覆盖；换文件先备份、失败整批回滚。
+            官方 Releases 页面的手动下载保留为兜底。
+
     0.11.7 = 修复兜底坐标的换算基准用错（窗口化运行时会点空按钮）：
             WindowInfo.size 用的是 GetWindowRect 的 (r-l, b-t)，那是
             **含标题栏和边框**的窗口尺寸；而整套坐标系以客户区为准 ——
@@ -283,7 +290,7 @@
 from __future__ import annotations
 
 # 纯数字版本，给 exe 的 VERSIONINFO 用（不能带 "v"）
-VERSION = "0.11.7"
+VERSION = "0.11.8"
 # 带前缀的显示版本，给界面用
 VERSION_DISPLAY = f"v{VERSION}"
 # 软件全名

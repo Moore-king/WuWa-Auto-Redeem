@@ -21,3 +21,5 @@ assets/logo/banner-bg-*
 
 # 本机实际配置（首次运行由 config.default.yaml 生成）
 config.yaml
+.buildenv/
+_updtest/

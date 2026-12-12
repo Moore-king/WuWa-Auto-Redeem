@@ -989,20 +989,56 @@ $("#btnCheckUpdate")?.addEventListener("click", async () => {
     return;
   }
   if (r.has_update) {
-    // 异步请求结束后再 window.open 容易被浏览器当弹窗拦截；改成明确的
-    // 下载链接，用户自己点，既可靠，也不会没看清版本就突然跳走。
-    if (latestLink) {
-      latestLink.href = r.url;
-      latestLink.textContent = `下载 ${r.latest}`;
-      latestLink.hidden = false;
+    // v0.11.8 起支持软件内一键更新；旧的官方页面下载按钮保留作兜底
+    const autoBtn = $("#btnAutoUpdate");
+    if (autoBtn) {
+      autoBtn.hidden = false;
+      autoBtn.textContent = `一键更新到 ${r.latest}`;
+      autoBtn.dataset.latest = r.latest;
     }
     if (guide) {
       guide.open = true;
       guide.scrollIntoView({ behavior: "smooth", block: "nearest" });
     }
-    toast(`发现新版本 ${r.latest}（当前 ${r.current}），请点「下载 ${r.latest}」`);
+    toast(`发现新版本 ${r.latest}（当前 ${r.current}），可点「一键更新」`);
   } else {
     toast(`已是最新版本 ${r.current}`);
+  }
+});
+
+$("#btnAutoUpdate")?.addEventListener("click", async () => {
+  const btn = $("#btnAutoUpdate");
+  if (!btn || btn.dataset.busy === "1") return;
+  btn.dataset.busy = "1";
+  btn.disabled = true;
+  try {
+    let r = await post("/api/update/start");
+    if (!r.ok) { toast(r.message || "启动更新失败"); return; }
+    // 轮询下载进度
+    while (true) {
+      await new Promise(res => setTimeout(res, 800));
+      r = await api("/api/update/status");
+      if (r.state === "downloading") {
+        const pct = r.total ? Math.round((r.got / r.total) * 100) : 0;
+        btn.textContent = `下载中 ${pct}%`;
+        continue;
+      }
+      break;
+    }
+    if (r.state === "error") { toast(r.message || "更新失败"); return; }
+    if (r.state !== "ready") { toast(r.message || "更新状态异常"); return; }
+    if (!confirm(`${r.message}\n\n程序将退出并自动完成更新，随后自动重启。继续吗？`)) {
+      toast("已取消（更新包已下载，下次点「一键更新」可直接用）");
+      return;
+    }
+    r = await post("/api/update/apply");
+    if (!r.ok) { toast(r.message || "应用更新失败"); return; }
+    btn.textContent = "更新中…";
+    toast("程序即将退出，更新完成后会自动重启");
+  } catch (e) {
+    toast("更新失败：服务无响应");
+  } finally {
+    if (btn) { btn.dataset.busy = "0"; btn.disabled = false; }
   }
 });
 

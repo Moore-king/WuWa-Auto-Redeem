@@ -34,7 +34,7 @@ except Exception:  # pragma: no cover
     FloatingLog = None
 
 from .core import _LazyDir
-from .paths import ROOT, capture_out_dir, gui_dir, templates_dir
+from .paths import ROOT, capture_out_dir, gui_dir, templates_dir, is_frozen
 from .version import (
     APP_NAME, APP_SUBTITLE, AUTHOR, CONTACT_QQ, COPYRIGHT_YEAR,
     GITHUB_REPO, GITHUB_URL, GITHUB_USER, LICENSE_NAME, VERSION, VERSION_DISPLAY,
@@ -495,6 +495,92 @@ def check_update() -> Dict[str, Any]:
     }
 
 
+
+# ---- 软件内自动更新（v0.11.8）：后台下载 + 用户确认后换文件重启 --------------
+
+_shutdown_hook = None  # main.py 注册：正常退出收尾（任务/浏览器/托盘）
+
+_update_job: Dict[str, Any] = {"state": "idle"}
+_update_lock = threading.Lock()
+
+
+def _update_job_snapshot() -> Dict[str, Any]:
+    with _update_lock:
+        return dict(_update_job)
+
+
+def _update_start() -> Dict[str, Any]:
+    """启动后台下载。已在下载/已就绪时直接返回当前状态。"""
+    global _update_job
+    with _update_lock:
+        job = dict(_update_job)
+    if job.get("state") in ("downloading", "ready"):
+        return {"ok": True, **job}
+    if not is_frozen() and os.environ.get("WUWA_UPDATE_SOURCE") is None:
+        # 源码开发机默认不启用软件内更新（防止把工作树切坏），可用
+        # WUWA_UPDATE_SOURCE=allow 强制放开做联调。
+        return {"ok": False, "message": "开发环境不启用软件内更新（用 git 更新）"}
+
+    def worker():
+        global _update_job
+        try:
+            from .updater import latest_release, start_update
+            info = latest_release()
+            if not info:
+                raise RuntimeError("暂时查不到更新（网络不通或还没有发布）")
+            if _ver_tuple(info["version"]) <= _ver_tuple(VERSION):
+                with _update_lock:
+                    _update_job = {"state": "idle", "message": f"已是最新版本 v{VERSION}"}
+                return
+            with _update_lock:
+                _update_job = {"state": "downloading", "latest": f"v{info['version']}",
+                               "got": 0, "total": (info["assets"] and next(iter(info["assets"].values())) or {}).get("size", 0)}
+            def progress(got, total):
+                with _update_lock:
+                    if _update_job.get("state") == "downloading":
+                        _update_job["got"], _update_job["total"] = got, total
+            helper = start_update(info, progress=progress)
+            with _update_lock:
+                _update_job = {"state": "ready", "latest": f"v{info['version']}",
+                               "helper": str(helper),
+                               "message": f"v{info['version']} 已下载，确认后程序将退出并自动更新重启"}
+        except Exception as e:
+            with _update_lock:
+                _update_job = {"state": "error", "message": f"更新失败：{e}"}
+
+    threading.Thread(target=worker, daemon=True).start()
+    with _update_lock:
+        return {"ok": True, **dict(_update_job)}
+
+
+def _update_apply() -> Dict[str, Any]:
+    with _update_lock:
+        job = dict(_update_job)
+    if job.get("state") != "ready":
+        return {"ok": False, "message": "还没有下载好的更新"}
+    from .updater import spawn_helper
+    helper = Path(job["helper"])
+    if not helper.is_file():
+        with _update_lock:
+            _update_job = {"state": "error", "message": "换文件脚本丢失，请重新检查更新"}
+        return {"ok": False, "message": "换文件脚本丢失，请重新检查更新"}
+    spawn_helper(helper)
+    # 回包给界面后再走正常退出流程（_shutdown 会收尾任务/浏览器并退出进程，
+    # 分离的换文件脚本等本进程退出后接管）
+    def _exit_soon():
+        time.sleep(1.0)
+        hook = globals().get("_shutdown_hook")
+        if callable(hook):
+            hook("已退出（自动更新接管中）")
+        else:  # 没有注册钩子（理论上不会走到）：至少停掉任务再退
+            try:
+                state.stop()
+            except Exception:
+                pass
+            os._exit(0)
+    threading.Thread(target=_exit_soon, daemon=True).start()
+    return {"ok": True, "message": "程序即将退出并自动更新重启"}
+
 # 数值配置项的合法范围（闭区间）。以前 /api/config 完全不校验，
 # 设置页把输入框清空会得到 Number("")=0：ui.port=0 会让服务绑随机端口
 # 而 main.py 仍用 0 拼 URL，界面直接打不开；NaN 更会让 serve() 线程静默死掉。
@@ -745,6 +831,10 @@ class APIHandler(SimpleHTTPRequestHandler):
             # 「检查更新」按钮 / 托盘菜单共用
             self._json(check_update())
             return
+        if path == "/api/update/status":
+            # 软件内自动更新：后台下载任务的进度/结果
+            self._json(_update_job_snapshot())
+            return
         if path == "/api/state":
             qs = parse_qs(parsed.query)
             try:
@@ -860,6 +950,14 @@ class APIHandler(SimpleHTTPRequestHandler):
                     "注意：游戏服务器那边的限流状态不受此影响。", LogLevel.WARN)
                 self._json({"ok": True, "daily_used": daily_limiter.count(),
                             "daily_limit": config.get_int("redeem.daily_limit", 0) or 0})
+            elif path == "/api/update/start":
+                # 软件内自动更新：后台线程下载并准备，界面轮询 /api/update/status
+                self._json(_update_start())
+                return
+            elif path == "/api/update/apply":
+                # 用户确认后：执行换文件脚本并按正常退出流程收尾重启
+                self._json(_update_apply())
+                return
             elif path == "/api/window/foreground":
                 # 「切到鸣潮窗口」按钮：把游戏窗口切到前台，方便观察。
                 # 只动窗口焦点，不影响后台流程（截图/点击仍走窗口消息）。
