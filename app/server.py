@@ -509,7 +509,7 @@ def _update_job_snapshot() -> Dict[str, Any]:
         return dict(_update_job)
 
 
-_startup_check: Dict[str, Any] = {}
+_startup_check: Dict[str, Any] = {"done": False}
 
 
 def _auto_check_once() -> None:
