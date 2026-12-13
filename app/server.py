@@ -509,6 +509,26 @@ def _update_job_snapshot() -> Dict[str, Any]:
         return dict(_update_job)
 
 
+_startup_check: Dict[str, Any] = {}
+
+
+def _auto_check_once() -> None:
+    """服务启动后自动检查一次更新（用户要求：有新版弹窗指引，无新版也提示）。"""
+    global _startup_check
+    try:
+        from .updater import latest_release
+        info = latest_release()
+        current = VERSION
+        has = bool(info and info.get("version") and info["version"] != current)
+        _startup_check = {"done": True, "has_update": has, "latest": (info or {}).get("version") or "",
+                          "current": current, "notes": (info or {}).get("notes") or []}
+        logger.info("startup update check: current=%s latest=%s has_update=%s",
+                    current, _startup_check["latest"], has)
+    except Exception as exc:
+        _startup_check = {"done": True, "has_update": False, "error": str(exc)}
+        logger.warning("startup update check failed: %s", exc)
+
+
 def _update_start(body: dict | None = None) -> Dict[str, Any]:
     """启动后台下载。已在下载/已就绪时直接返回当前状态。body 可带 {"source": "cnb"} 等。"""
     global _update_job
@@ -851,8 +871,10 @@ class APIHandler(SimpleHTTPRequestHandler):
             self._json(config.all())
             return
         if path == "/api/version":
-            # 版本 / 作者 / 联系方式：界面「关于」区块用
-            self._json(state.version_info())
+            # 版本 / 作者 / 联系方式：界面「关于」区块用；附带启动自动检查结果
+            payload = dict(state.version_info())
+            payload["startup_check"] = dict(_startup_check) if _startup_check.get("done") else None
+            self._json(payload)
             return
         if path == "/api/accounts":
             from .accounts import accounts as _acc
@@ -1208,6 +1230,9 @@ class APIHandler(SimpleHTTPRequestHandler):
 
 def serve():
     CAPTURE_DIR.mkdir(parents=True, exist_ok=True)
+    # 启动即后台自动检查一次更新（v0.11.12）：结果在 /api/version 的
+    # startup_check 字段里，界面开屏读取后弹提示（有新版给一键更新入口）。
+    threading.Thread(target=_auto_check_once, daemon=True).start()
     # 清理历史遗留：早期版本把已兑换成功的码留在码库里，
     # 导致「待兑换库」列出一堆早就处理过的码。启动时清一次。
     # 显式传当前账号 id —— purge_processed 必须按账号过滤，

@@ -86,12 +86,12 @@ function post(path, body = {}) {
   });
 }
 let toastTimer;
-function toast(msg) {
+function toast(msg, duration = 4000) {
   const t = $("#toast");
   t.textContent = msg;
   t.classList.add("show");
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => t.classList.remove("show"), 2200);
+  toastTimer = setTimeout(() => t.classList.remove("show"), duration);
 }
 const esc = (s) => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 
@@ -933,6 +933,29 @@ async function loadVersion() {
     if (gh) gh.href = v.github_url;
     const feedback = $("#linkFeedback");
     if (feedback) feedback.href = `${v.github_url}/issues/new`;
+    // 启动自动检查结果（服务端开屏已查一次）：有新版弹提示并给一键更新入口
+    const sc = v.startup_check;
+    if (sc && sc.done) {
+      if (sc.has_update) {
+        const autoBtn = $("#btnAutoUpdate");
+        const channel = $("#updateChannel");
+        if (autoBtn) {
+          autoBtn.hidden = false;
+          autoBtn.textContent = `一键更新到 ${sc.latest}`;
+          autoBtn.dataset.latest = sc.latest;
+          autoBtn.disabled = false;
+        }
+        if (channel) {
+          channel.hidden = false;
+          channel.value = localStorage.getItem("wwa_update_channel") || "";
+        }
+        const guide = $("#updateGuide");
+        if (guide) guide.open = true;
+        toast(`发现新版本 ${sc.latest}（当前 ${sc.current}），可一键更新`, 6000);
+      } else if (!sc.error) {
+        toast(`已是最新版本 ${sc.current}`, 4000);
+      }
+    }
     const av = $("#ahVer");
     if (av) av.textContent = v.version;
     const qq = $("#btnCopyQQ");
