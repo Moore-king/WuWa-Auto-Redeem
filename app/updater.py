@@ -28,6 +28,7 @@ from pathlib import Path
 from .paths import app_root, is_frozen
 from .version import GITHUB_REPO, GITHUB_USER, VERSION
 
+STABLE_TAG = "stable"
 UA = "WuWaAutoRedeem-updater"
 TIMEOUT = 30
 DOWNLOAD_TIMEOUT = 1800
@@ -107,8 +108,30 @@ def _sha_asset(info: dict) -> str | None:
     return None
 
 
+def _download_urls(info: dict, asset: dict) -> list[str]:
+    """候选下载地址，按国内连通性排序。
+
+    CNB / AtomGit 的 stable Release 附件由 tools/sync_mirrors.py 在每次发版时
+    覆盖上传；zip 文件名里带版本号，镜像滞留旧版时 URL 404，自然落到下一个源。
+    """
+    zip_name = asset["name"]
+    candidates = [
+        f"https://cnb.cool/{GITHUB_REPO}/-/releases/download/{STABLE_TAG}/{zip_name}",
+        f"https://atomgit.com/{GITHUB_USER}/{GITHUB_REPO}/releases/download/{STABLE_TAG}/{zip_name}",
+        asset["browser_download_url"],
+    ]
+    override = os.environ.get("WUWA_UPDATE_SOURCE")
+    if override:  # 联调/测试：强制指定来源
+        candidates.insert(0, override.rstrip("/") + "/" + zip_name)
+    return candidates
+
+
 def download_update(info: dict, progress=None) -> Path:
-    """下载整包 zip 到 cache/update/ 并校验 sha256（有 .sha256 资产时）。"""
+    """下载整包 zip 到 cache/update/ 并校验 sha256（有 .sha256 资产时）。
+
+    按 CNB → AtomGit → GitHub 顺序尝试，前一个源下载失败（连不上/不完整/
+    校验不过）自动换下一个；每个文件下载后都按 .sha256 资产校验。
+    """
     staging = app_root() / STAGING
     staging.mkdir(parents=True, exist_ok=True)
     asset = _zip_asset(info)
@@ -118,27 +141,33 @@ def download_update(info: dict, progress=None) -> Path:
         sha_name = _sha_asset(info)
         with _http(info["assets"][sha_name]["browser_download_url"]) as resp:
             expect = resp.read().decode("utf-8", "replace").strip().split()[0].lower()
-    tmp = target.with_suffix(".part")
-    got = 0
-    with _http(asset["browser_download_url"], timeout=DOWNLOAD_TIMEOUT) as resp, \
-            open(tmp, "wb") as out:
-        total = int(asset.get("size") or 0) or None
-        while True:
-            chunk = resp.read(1024 * 256)
-            if not chunk:
-                break
-            out.write(chunk)
-            got += len(chunk)
-            if progress:
-                progress(got, total)
-    if total and got != total:
-        raise UpdateError(f"下载不完整：{got}/{total} 字节")
-    digest = _sha256(tmp)
-    if expect and digest != expect:
-        tmp.unlink(missing_ok=True)
-        raise UpdateError(f"整包 sha256 校验不过（可能是下载被中断或被掉包）")
-    tmp.replace(target)
-    return target
+    total = int(asset.get("size") or 0) or None
+    errors = []
+    for url in _download_urls(info, asset):
+        tmp = target.with_suffix(".part")
+        got = 0
+        try:
+            with _http(url, timeout=DOWNLOAD_TIMEOUT) as resp, open(tmp, "wb") as out:
+                while True:
+                    chunk = resp.read(1024 * 256)
+                    if not chunk:
+                        break
+                    out.write(chunk)
+                    got += len(chunk)
+                    if progress:
+                        progress(got, total)
+            if total and got != total:
+                raise UpdateError(f"下载不完整：{got}/{total} 字节")
+            digest = _sha256(tmp)
+            if expect and digest != expect:
+                tmp.unlink(missing_ok=True)
+                raise UpdateError("整包 sha256 校验不过")
+            tmp.replace(target)
+            return target
+        except (UpdateError, OSError) as error:
+            errors.append(f"{url.split('/')[2]}: {error}")
+            tmp.unlink(missing_ok=True)
+    raise UpdateError("所有下载源都失败（" + "; ".join(errors) + "）")
 
 
 def _sha256(path: Path) -> str:
