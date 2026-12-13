@@ -876,7 +876,9 @@ class APIHandler(SimpleHTTPRequestHandler):
         if path == "/api/version":
             # 版本 / 作者 / 联系方式：界面「关于」区块用；附带启动自动检查结果
             payload = dict(state.version_info())
-            payload["startup_check"] = dict(_startup_check) if _startup_check.get("done") else None
+            # 始终带完整状态（含 done:false 的进行中）——v0.11.13 曾在未完成时
+            # 返回 None，GUI 的轮询分支（sc && !sc.done）进不去，提示永不出现
+            payload["startup_check"] = dict(_startup_check)
             self._json(payload)
             return
         if path == "/api/accounts":
