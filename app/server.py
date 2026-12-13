@@ -12,6 +12,7 @@ import re
 import select
 import socket
 import subprocess
+import logging
 import threading
 import time
 import traceback
@@ -508,6 +509,8 @@ def _update_job_snapshot() -> Dict[str, Any]:
     with _update_lock:
         return dict(_update_job)
 
+
+logger = logging.getLogger("wuwaa.server")
 
 _startup_check: Dict[str, Any] = {"done": False}
 
