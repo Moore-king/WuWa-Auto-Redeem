@@ -988,20 +988,28 @@ $("#btnCheckUpdate")?.addEventListener("click", async () => {
     toast(r?.message || "检查更新失败");
     return;
   }
-  if (r.has_update) {
-    // v0.11.8 起支持软件内一键更新；旧的官方页面下载按钮保留作兜底
-    const autoBtn = $("#btnAutoUpdate");
-    if (autoBtn) {
-      autoBtn.hidden = false;
+  // 一键更新按钮与渠道选择**始终显示**（v0.11.11）：已是最新时按钮置灰，
+  // 用户能直接看到这两个能力存在，不会以为"说明里写了一键更新却没有按钮"
+  const autoBtn = $("#btnAutoUpdate");
+  if (autoBtn) {
+    autoBtn.hidden = false;
+    if (r.has_update) {
       autoBtn.textContent = `一键更新到 ${r.latest}`;
       autoBtn.dataset.latest = r.latest;
+      autoBtn.disabled = false;
+    } else {
+      autoBtn.textContent = `当前已是最新（v${r.current || ""}）`;
+      autoBtn.disabled = true;
+      delete autoBtn.dataset.latest;
     }
-    // 更新渠道选择（WWA 式）：记住上次选择
-    const channel = $("#updateChannel");
-    if (channel) {
-      channel.hidden = false;
-      channel.value = localStorage.getItem("wwa_update_channel") || "";
-    }
+  }
+  // 更新渠道选择（WWA 式）：记住上次选择
+  const channel = $("#updateChannel");
+  if (channel) {
+    channel.hidden = false;
+    channel.value = localStorage.getItem("wwa_update_channel") || "";
+  }
+  if (r.has_update) {
     if (guide) {
       guide.open = true;
       guide.scrollIntoView({ behavior: "smooth", block: "nearest" });
