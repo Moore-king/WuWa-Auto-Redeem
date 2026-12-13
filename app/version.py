@@ -269,6 +269,11 @@
             「配置项 redeem.daily_limit 的值「十次」不是数字，已按默认值处理」。
             共替换 18 处直接转换；重新加载配置后旧告警自动清空。
 
+    0.11.9 = 联系方式换成 QQ 交流群 1132126687（个人 QQ 不再展示）；
+            「如何手动更新」补上"原地覆盖旧包"的方法（不用必须换新目录），
+            并说明更新包会自动在 GitHub / CNB / AtomGit 三个源之间切换；
+            README 加群号入口。
+
     0.11.8 = 新增软件内自动更新（设置/关于页「一键更新」）：
             「关于」卡发现新版后出现「一键更新」按钮：自动下载官方整包并校验
             sha256，确认后程序退出、换文件脚本接管（robocopy 镜像新包），完成后
@@ -290,7 +295,7 @@
 from __future__ import annotations
 
 # 纯数字版本，给 exe 的 VERSIONINFO 用（不能带 "v"）
-VERSION = "0.11.8"
+VERSION = "0.11.9"
 # 带前缀的显示版本，给界面用
 VERSION_DISPLAY = f"v{VERSION}"
 # 软件全名
@@ -302,8 +307,8 @@ AUTHOR = "Moore-king"
 COPYRIGHT_YEAR = "2026"
 # 开源许可证（界面的「关于」区块会显示，改动时同步 LICENSE 文件）
 LICENSE_NAME = "GPL-3.0"
-# 反馈联系方式（QQ）
-CONTACT_QQ = "2132661428"
+# 反馈联系方式（QQ 交流群，问题反馈 / 更新公告 / 使用交流）
+CONTACT_QQ = "1132126687"
 # GitHub 项目主页（界面「项目主页」按钮、检查更新都指向这里）
 GITHUB_USER = "Moore-king"
 GITHUB_REPO = "WuWa-Auto-Redeem"

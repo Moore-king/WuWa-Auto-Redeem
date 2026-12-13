@@ -160,8 +160,20 @@ def _atomgit_assets(token: str, tag: str) -> dict[str, int]:
 
 def atomgit_upload_asset(token: str, tag: str, path: Path, retries: int = 3) -> bool:
     # 幂等：同名同大小已在 → 跳过（覆盖上传的回调会回 203，不可靠）
-    if _atomgit_assets(token, tag).get(path.name) == path.stat().st_size:
+    existing = _atomgit_assets(token, tag)
+    if existing.get(path.name) == path.stat().st_size:
         return True
+    if path.name in existing:
+        # 同名不同内容：AtomGit 的覆盖上传回调会回 203 且内容可能没换，
+        # 先删旧附件再当新附件传（DELETE /releases/{tag}/attach_files/{id}）
+        s_del, b_del = request("GET", f"{ATOMGIT_API}/repos/{ATOMGIT_NS}/{REPO.split('/')[-1]}"
+                                      f"/releases/tags/{tag}?access_token={token}")
+        if s_del == 200:
+            for a in json.loads(b_del).get("assets", []):
+                if a.get("name") == path.name and a.get("id"):
+                    request("DELETE", f"{ATOMGIT_API}/repos/{ATOMGIT_NS}/{REPO.split('/')[-1]}"
+                                      f"/releases/{tag}/attach_files/{a['id']}?access_token={token}")
+                    break
     for attempt in range(1, retries + 1):
         status, body = request("GET", f"{ATOMGIT_API}/repos/{ATOMGIT_NS}/{REPO.split('/')[-1]}"
                                       f"/releases/{tag}/upload_url?access_token={token}"

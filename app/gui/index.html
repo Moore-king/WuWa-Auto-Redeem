@@ -444,15 +444,18 @@
                 <ol>
                   <li>点「检查更新」；发现新版后，点这里出现的「下载新版」进入官方 Releases 页面。</li>
                   <li>下载最新的 <b>WuWa-Auto-Redeem-vX.X.X.zip</b>。GitHub 较慢时可换网络或稍后重试，不要使用来源不明的镜像。</li>
-                  <li>退出旧版，把新版解压到一个<b>新的空文件夹</b>，不要覆盖正在运行的程序。</li>
-                  <li>需要保留设置和记录时，把旧目录的 <b>config.yaml</b> 和 <b>data/</b> 复制到新目录；结果截图在 <b>logs/</b>，按需复制。</li>
-                  <li>双击新目录的 <b>WuWa Auto Redeem.exe</b>。确认新版正常后，旧目录可以自行删除。</li>
+                  <li><b>方法一（原地覆盖，最省事）：</b>退出旧版，把新版 zip 解压到旧目录<b>直接覆盖</b>。
+                  你的 <b>config.yaml</b>、<b>data/</b>、<b>logs/</b>、<b>assets/templates/</b>（自备模板）
+                  都在旧目录里且不在更新包里，覆盖不会动它们。覆盖完双击 exe 即可。</li>
+                  <li><b>方法二（新目录）：</b>解压到新的空文件夹，再把旧目录的 <b>config.yaml</b> 和
+                  <b>data/</b> 复制进去；结果截图在 <b>logs/</b>，按需复制。双击新目录的 exe，
+                  确认正常后旧目录可删。</li>
                 </ol>
-                <p>也可以直接点「一键更新」：软件会自动下载官方更新包并校验，你确认后程序退出、自动换文件并重启；你的 config.yaml、data/、logs/ 和自备模板不会被覆盖。更新包只从本项目官方 GitHub Releases 获取。</p>
+                <p>也可以直接点「一键更新」；软件会自动下载官方更新包并校验，你确认后程序退出、自动换文件并重启；你的 config.yaml、data/、logs/ 和自备模板不会被覆盖。下载会自动在 GitHub / CNB（腾讯）/ AtomGit 三个源之间切换，国内连不上哪个就换下一个；三个源的更新包内容完全一致。</p>
               </div>
             </details>
             <p class="ah-links">
-              <button class="about-link linklike" id="btnCopyQQ" title="点击复制作者 QQ（反馈联系方式）">作者 QQ —</button>
+              <button class="about-link linklike" id="btnCopyQQ" title="点击复制 QQ 交流群号（反馈联系方式）">QQ 交流群 —</button>
               <span class="about-dot">·</span>
               <span class="about-note" id="aboutNote">非官方工具，与库洛游戏无关</span>
             </p>

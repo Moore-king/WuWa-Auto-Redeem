@@ -23,3 +23,6 @@ assets/logo/banner-bg-*
 config.yaml
 .buildenv/
 _updtest/
+build_v0119/
+dist_v0119/
+_updtest/

@@ -1,5 +1,7 @@
 <div align="center">
 
+> 💬 **QQ 交流群：1132126687** —— 问题反馈、更新公告、使用交流，欢迎加入
+
 <img src="docs/shots/logo.png" width="180" alt="WuWa Auto Redeem" />
 
 # WuWa Auto Redeem

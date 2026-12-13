@@ -936,7 +936,7 @@ async function loadVersion() {
     const av = $("#ahVer");
     if (av) av.textContent = v.version;
     const qq = $("#btnCopyQQ");
-    if (qq) qq.textContent = `作者 QQ ${v.qq}`;
+    if (qq) qq.textContent = `QQ 交流群 ${v.qq}`;
     const nt = $("#aboutNote");
     if (nt) nt.textContent = "非官方工具，与库洛游戏无关";
   } catch (e) { /* 服务没起来时忽略，界面用默认占位 */ }
@@ -969,7 +969,7 @@ $("#btnCopyQQ")?.addEventListener("click", async () => {
   const qq = versionInfo?.qq || "";
   if (!qq) { toast("联系方式尚未加载，请稍后再试"); return; }
   const ok = await copyText(qq);
-  toast(ok ? `作者 QQ ${qq} 已复制` : `作者 QQ：${qq}`);
+  toast(ok ? `QQ 交流群 ${qq} 已复制` : `QQ 交流群：${qq}`);
 });
 
 $("#btnCheckUpdate")?.addEventListener("click", async () => {
