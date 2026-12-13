@@ -509,8 +509,8 @@ def _update_job_snapshot() -> Dict[str, Any]:
         return dict(_update_job)
 
 
-def _update_start() -> Dict[str, Any]:
-    """启动后台下载。已在下载/已就绪时直接返回当前状态。"""
+def _update_start(body: dict | None = None) -> Dict[str, Any]:
+    """启动后台下载。已在下载/已就绪时直接返回当前状态。body 可带 {"source": "cnb"} 等。"""
     global _update_job
     with _update_lock:
         job = dict(_update_job)
@@ -520,6 +520,10 @@ def _update_start() -> Dict[str, Any]:
         # 源码开发机默认不启用软件内更新（防止把工作树切坏），可用
         # WUWA_UPDATE_SOURCE=allow 强制放开做联调。
         return {"ok": False, "message": "开发环境不启用软件内更新（用 git 更新）"}
+
+    chosen = (body or {}).get("source") or ""
+    if chosen not in ("", "github", "cnb", "atomgit"):
+        chosen = ""
 
     def worker():
         global _update_job
@@ -539,7 +543,7 @@ def _update_start() -> Dict[str, Any]:
                 with _update_lock:
                     if _update_job.get("state") == "downloading":
                         _update_job["got"], _update_job["total"] = got, total
-            helper = start_update(info, progress=progress)
+            helper = start_update(info, progress=progress, source=chosen)
             with _update_lock:
                 _update_job = {"state": "ready", "latest": f"v{info['version']}",
                                "helper": str(helper),
@@ -952,7 +956,7 @@ class APIHandler(SimpleHTTPRequestHandler):
                             "daily_limit": config.get_int("redeem.daily_limit", 0) or 0})
             elif path == "/api/update/start":
                 # 软件内自动更新：后台线程下载并准备，界面轮询 /api/update/status
-                self._json(_update_start())
+                self._json(_update_start(body))
                 return
             elif path == "/api/update/apply":
                 # 用户确认后：执行换文件脚本并按正常退出流程收尾重启

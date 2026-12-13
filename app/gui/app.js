@@ -996,6 +996,12 @@ $("#btnCheckUpdate")?.addEventListener("click", async () => {
       autoBtn.textContent = `一键更新到 ${r.latest}`;
       autoBtn.dataset.latest = r.latest;
     }
+    // 更新渠道选择（WWA 式）：记住上次选择
+    const channel = $("#updateChannel");
+    if (channel) {
+      channel.hidden = false;
+      channel.value = localStorage.getItem("wwa_update_channel") || "";
+    }
     if (guide) {
       guide.open = true;
       guide.scrollIntoView({ behavior: "smooth", block: "nearest" });
@@ -1012,7 +1018,10 @@ $("#btnAutoUpdate")?.addEventListener("click", async () => {
   btn.dataset.busy = "1";
   btn.disabled = true;
   try {
-    let r = await post("/api/update/start");
+    const channel = $("#updateChannel");
+    const source = channel ? channel.value : "";
+    if (channel) localStorage.setItem("wwa_update_channel", source);
+    let r = await post("/api/update/start", source ? { source } : {});
     if (!r.ok) { toast(r.message || "启动更新失败"); return; }
     // 轮询下载进度
     while (true) {

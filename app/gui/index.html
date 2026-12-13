@@ -431,6 +431,12 @@
             <div class="ah-actions">
               <button class="btn btn-primary btn-mini" id="btnCheckUpdate">检查更新</button>
               <button class="btn btn-primary btn-mini" id="btnAutoUpdate" hidden>一键更新</button>
+              <select class="btn btn-mini" id="updateChannel" hidden title="首选更新渠道，连不上会自动换下一个">
+                <option value="">自动</option>
+                <option value="github">GitHub</option>
+                <option value="cnb">CN-腾讯（CNB）</option>
+                <option value="atomgit">CN-AtomGit</option>
+              </select>
               <a class="btn btn-mini" id="linkLatestRelease" href="https://github.com/Moore-king/WuWa-Auto-Redeem/releases/latest"
                  target="_blank" rel="noopener noreferrer" hidden>下载新版</a>
               <a class="btn btn-mini" id="linkGithub" href="https://github.com/Moore-king/WuWa-Auto-Redeem"

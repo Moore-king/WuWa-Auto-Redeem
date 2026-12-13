@@ -108,7 +108,7 @@ def _sha_asset(info: dict) -> str | None:
     return None
 
 
-def _download_urls(info: dict, asset: dict) -> list[str]:
+def _download_urls(info: dict, asset: dict, source: str = "") -> list[str]:
     """候选下载地址，按国内连通性排序。
 
     CNB / AtomGit 的 stable Release 附件由 tools/sync_mirrors.py 在每次发版时
@@ -120,13 +120,17 @@ def _download_urls(info: dict, asset: dict) -> list[str]:
         f"https://atomgit.com/{GITHUB_USER}/{GITHUB_REPO}/releases/download/{STABLE_TAG}/{zip_name}",
         asset["browser_download_url"],
     ]
+    # 用户在界面指定的首选渠道（"cnb"/"atomgit"/"github"），排到最前
+    index = {"cnb": 0, "atomgit": 1, "github": 2}.get((source or "").lower())
+    if index is not None and 0 <= index < len(candidates):
+        candidates.insert(0, candidates.pop(index))
     override = os.environ.get("WUWA_UPDATE_SOURCE")
     if override:  # 联调/测试：强制指定来源
         candidates.insert(0, override.rstrip("/") + "/" + zip_name)
     return candidates
 
 
-def download_update(info: dict, progress=None) -> Path:
+def download_update(info: dict, progress=None, source: str = "") -> Path:
     """下载整包 zip 到 cache/update/ 并校验 sha256（有 .sha256 资产时）。
 
     按 CNB → AtomGit → GitHub 顺序尝试，前一个源下载失败（连不上/不完整/
@@ -143,7 +147,7 @@ def download_update(info: dict, progress=None) -> Path:
             expect = resp.read().decode("utf-8", "replace").strip().split()[0].lower()
     total = int(asset.get("size") or 0) or None
     errors = []
-    for url in _download_urls(info, asset):
+    for url in _download_urls(info, asset, source):
         tmp = target.with_suffix(".part")
         got = 0
         try:
